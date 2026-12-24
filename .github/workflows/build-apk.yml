@@ -43,8 +43,34 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure preinstalled Android SDK
+        run: |
+          SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK_PATH" ]; then
+            echo "::error::Android SDK tidak ditemukan di $SDK_PATH"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
+          if [ -d "$SDK_PATH/platform-tools" ]; then
+            echo "$SDK_PATH/platform-tools" >> "$GITHUB_PATH"
+          fi
+          SDKMANAGER=""
+          if [ -x "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "$SDK_PATH/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+            SDKMANAGER="$SDK_PATH/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "$SDK_PATH/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n1 || true)"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            echo "Using sdkmanager: $SDKMANAGER"
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            set -o pipefail
+            "$SDKMANAGER" --install "platform-tools" "build-tools;35.0.0" "platforms;android-35" > /dev/null || true
+          else
+            echo "::warning::sdkmanager tidak ditemukan, melanjutkan dengan komponen SDK bawaan runner."
+          fi
 
       - name: Install Bubblewrap CLI
         run: npm install -g @bubblewrap/cli --no-audit --no-fund
@@ -177,16 +203,54 @@ jobs:
           APP_URL: ${{ inputs.app_url }}
         run: |
           ORIGIN="$(node -e 'console.log(new URL(process.env.APP_URL.trim()).origin)')"
-          STATUS="$(curl -s -o /dev/null -w "%{http_code}" "$ORIGIN/pwa-512x512.png")"
-          echo "HTTP status for $ORIGIN/pwa-512x512.png -> $STATUS"
-          if [ "$STATUS" != "200" ]; then
-            echo "::warning::Ikon publik belum mengembalikan HTTP 200. Pastikan aplikasi sudah di-publish ke URL publik tanpa layar login."
+          META="$(curl -sSL -o /dev/null -w "%{http_code} %{content_type}" "$ORIGIN/pwa-512x512.png" || echo "000 unknown")"
+          STATUS="$(echo "$META" | awk '{print $1}')"
+          CTYPE="$(echo "$META" | awk '{print $2}')"
+          echo "Icon check $ORIGIN/pwa-512x512.png -> HTTP $STATUS ($CTYPE)"
+          if [ "$STATUS" = "200" ] && echo "$CTYPE" | grep -qi "^image/"; then
+            echo "USE_LOCAL_ICONS=false" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Ikon publik belum bisa diakses langsung (HTTP $STATUS). Menggunakan ikon lokal dari repo public/ untuk proses build APK. Pastikan URL aplikasi sudah di-publish publik agar bisa dibuka di Android."
+            echo "USE_LOCAL_ICONS=true" >> "$GITHUB_ENV"
           fi
 
       - name: Build signed Android APK
         working-directory: twa-build
+        env:
+          USE_LOCAL_ICONS: ${{ env.USE_LOCAL_ICONS }}
         run: |
-          yes | bubblewrap update --skipVersionUpgrade || true
+          SERVER_PID=""
+          cleanup() {
+            if [ -n "$SERVER_PID" ]; then
+              kill "$SERVER_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+
+          if [ "$USE_LOCAL_ICONS" = "true" ]; then
+            python3 -m http.server 8787 --bind 127.0.0.1 --directory ../public > /dev/null 2>&1 &
+            SERVER_PID=$!
+            sleep 1
+            node -e '
+              const fs = require("fs");
+              const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
+              const localBase = "http://127.0.0.1:8787";
+              m.iconUrl = localBase + "/pwa-512x512.png";
+              m.maskableIconUrl = localBase + "/pwa-maskable-512x512.png";
+              if (Array.isArray(m.shortcuts)) {
+                m.shortcuts = m.shortcuts.map((s) => ({
+                  ...s,
+                  chosenIconUrl: localBase + "/pwa-192x192.png",
+                }));
+              }
+              fs.writeFileSync("twa-manifest.json", JSON.stringify(m, null, 2));
+            '
+          fi
+
+          # Disable pipefail so `yes` receiving SIGPIPE (exit 141) does not fail the step;
+          # bubblewrap's own exit code still controls success/failure.
+          set +o pipefail
+          yes | bubblewrap update --skipVersionUpgrade
           yes | bubblewrap build --skipPwaValidation
 
       - name: Print SHA-256 fingerprint (optional for assetlinks)
