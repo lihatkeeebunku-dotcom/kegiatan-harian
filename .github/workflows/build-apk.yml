@@ -306,11 +306,44 @@ jobs:
             '
           fi
 
-          # Disable pipefail so `yes` receiving SIGPIPE (exit 141) does not fail the step;
+          # Disable pipefail so `yes` receiving SIGPIPE does not fail the step;
           # bubblewrap's own exit code still controls success/failure.
           set +o pipefail
-          yes | bubblewrap update --skipVersionUpgrade
-          yes | bubblewrap build --skipPwaValidation
+          yes 2>/dev/null | bubblewrap update --skipVersionUpgrade
+          set -o pipefail
+
+          # Build directly with Gradle + zipalign + apksigner to bypass Bubblewrap's
+          # outdated Android SDK directory validation (which expects deprecated tools/bin/sdkmanager).
+          SDK_PATH="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "sdk.dir=$SDK_PATH" > local.properties
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+          RAW_APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n1)"
+          if [ -z "$RAW_APK" ]; then
+            echo "::error::APK release tidak ditemukan setelah Gradle build."
+            exit 1
+          fi
+          echo "Built APK: $RAW_APK"
+
+          BUILD_TOOLS_DIR="$(find "$SDK_PATH/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          if [ -z "$BUILD_TOOLS_DIR" ]; then
+            echo "::error::Folder build-tools tidak ditemukan di $SDK_PATH/build-tools"
+            exit 1
+          fi
+          echo "Using build-tools: $BUILD_TOOLS_DIR"
+
+          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$RAW_APK" app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks android.keystore \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "env:BUBBLEWRAP_KEYSTORE_PASSWORD" \
+            --key-pass "env:BUBBLEWRAP_KEY_PASSWORD" \
+            --out app-release-signed.apk \
+            app-release-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify app-release-signed.apk
+          rm -f app-release-aligned.apk
+          ls -lh app-release-signed.apk
 
       - name: Print SHA-256 fingerprint (optional for assetlinks)
         if: success()
@@ -323,8 +356,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jaga-harian-apk
-          path: |
-            twa-build/app-release-signed.apk
-            twa-build/app/build/outputs/apk/**/*.apk
+          path: twa-build/app-release-signed.apk
           if-no-files-found: error
           retention-days: 30
