@@ -196,7 +196,19 @@ jobs:
       - name: Configure Bubblewrap SDK paths
         run: |
           SDK_PATH="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$SDK_PATH"
+          mkdir -p "$HOME/.bubblewrap"
+          SDK_PATH="$SDK_PATH" node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const configPath = path.join(process.env.HOME, ".bubblewrap", "config.json");
+            const config = {
+              jdkPath: process.env.JAVA_HOME,
+              androidSdkPath: process.env.SDK_PATH,
+            };
+            fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+            console.log("Wrote " + configPath + ":");
+            console.log(fs.readFileSync(configPath, "utf8"));
+          '
 
       - name: Verify app icon is publicly reachable
         env:
