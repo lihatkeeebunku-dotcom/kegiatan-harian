@@ -183,7 +183,7 @@ jobs:
               isChromeOSOnly: false,
               isMetaQuest: false,
               fullScopeUrl: origin + "/",
-              minSdkVersion: 21,
+              minSdkVersion: 24,
               orientation: "default",
               fingerprints: [],
               additionalTrustedOrigins: [],
@@ -210,26 +210,41 @@ jobs:
             console.log(fs.readFileSync(configPath, "utf8"));
           '
 
-      - name: Verify app icon is publicly reachable
+      - name: Verify app icon and web manifest are publicly reachable
         env:
           APP_URL: ${{ inputs.app_url }}
         run: |
           ORIGIN="$(node -e 'console.log(new URL(process.env.APP_URL.trim()).origin)')"
-          META="$(curl -sSL -o /dev/null -w "%{http_code} %{content_type}" "$ORIGIN/pwa-512x512.png" || echo "000 unknown")"
-          STATUS="$(echo "$META" | awk '{print $1}')"
-          CTYPE="$(echo "$META" | awk '{print $2}')"
-          echo "Icon check $ORIGIN/pwa-512x512.png -> HTTP $STATUS ($CTYPE)"
-          if [ "$STATUS" = "200" ] && echo "$CTYPE" | grep -qi "^image/"; then
+
+          ICON_META="$(curl -sSL -o /dev/null -w "%{http_code} %{content_type}" "$ORIGIN/pwa-512x512.png" || echo "000 unknown")"
+          ICON_STATUS="$(echo "$ICON_META" | awk '{print $1}')"
+          ICON_CTYPE="$(echo "$ICON_META" | awk '{print $2}')"
+          echo "Icon check $ORIGIN/pwa-512x512.png -> HTTP $ICON_STATUS ($ICON_CTYPE)"
+
+          MANIFEST_META="$(curl -sSL -o /dev/null -w "%{http_code} %{content_type}" "$ORIGIN/manifest.webmanifest" || echo "000 unknown")"
+          MANIFEST_STATUS="$(echo "$MANIFEST_META" | awk '{print $1}')"
+          MANIFEST_CTYPE="$(echo "$MANIFEST_META" | awk '{print $2}')"
+          echo "Manifest check $ORIGIN/manifest.webmanifest -> HTTP $MANIFEST_STATUS ($MANIFEST_CTYPE)"
+
+          if [ "$ICON_STATUS" = "200" ] && echo "$ICON_CTYPE" | grep -qi "^image/"; then
             echo "USE_LOCAL_ICONS=false" >> "$GITHUB_ENV"
           else
-            echo "::warning::Ikon publik belum bisa diakses langsung (HTTP $STATUS). Menggunakan ikon lokal dari repo public/ untuk proses build APK. Pastikan URL aplikasi sudah di-publish publik agar bisa dibuka di Android."
+            echo "::warning::Ikon publik belum bisa diakses langsung (HTTP $ICON_STATUS). Menggunakan ikon lokal dari repo public/ saat build APK."
             echo "USE_LOCAL_ICONS=true" >> "$GITHUB_ENV"
+          fi
+
+          if [ "$MANIFEST_STATUS" = "200" ] && echo "$MANIFEST_CTYPE" | grep -qiE "json|manifest"; then
+            echo "USE_LOCAL_MANIFEST=false" >> "$GITHUB_ENV"
+          else
+            echo "::warning::manifest.webmanifest publik belum tersedia (HTTP $MANIFEST_STATUS). Menggunakan manifest lokal sementara saat build APK. Pastikan aplikasi sudah di-publish agar bisa dibuka di Android."
+            echo "USE_LOCAL_MANIFEST=true" >> "$GITHUB_ENV"
           fi
 
       - name: Build signed Android APK
         working-directory: twa-build
         env:
           USE_LOCAL_ICONS: ${{ env.USE_LOCAL_ICONS }}
+          USE_LOCAL_MANIFEST: ${{ env.USE_LOCAL_MANIFEST }}
         run: |
           SERVER_PID=""
           cleanup() {
@@ -239,21 +254,53 @@ jobs:
           }
           trap cleanup EXIT
 
-          if [ "$USE_LOCAL_ICONS" = "true" ]; then
-            python3 -m http.server 8787 --bind 127.0.0.1 --directory ../public > /dev/null 2>&1 &
+          if [ "$USE_LOCAL_ICONS" = "true" ] || [ "$USE_LOCAL_MANIFEST" = "true" ]; then
+            rm -rf ../local-web
+            cp -r ../public ../local-web
+            node -e '
+              const fs = require("fs");
+              const manifest = {
+                id: "/",
+                name: "Jaga Harian",
+                short_name: "JagaHarian",
+                description: "Aplikasi kegiatan harian dengan pengingat otomatis AI, shift kerja dan partner jaga, jadwal sholat, dan pelatih workout AI.",
+                theme_color: "#4347C7",
+                background_color: "#F4F6FB",
+                display: "standalone",
+                start_url: "/",
+                scope: "/",
+                icons: [
+                  { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+                  { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+                  { src: "/pwa-maskable-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+                ],
+                shortcuts: [
+                  { name: "Tugas Hari Ini", short_name: "Tugas", url: "/?tab=tugas", icons: [{ src: "/pwa-192x192.png", sizes: "192x192" }] },
+                  { name: "Jadwal Shift", short_name: "Shift", url: "/?tab=shift", icons: [{ src: "/pwa-192x192.png", sizes: "192x192" }] },
+                  { name: "Workout AI", short_name: "Workout", url: "/?tab=workout", icons: [{ src: "/pwa-192x192.png", sizes: "192x192" }] }
+                ]
+              };
+              fs.writeFileSync("../local-web/manifest.webmanifest", JSON.stringify(manifest, null, 2));
+            '
+            python3 -m http.server 8787 --bind 127.0.0.1 --directory ../local-web > /dev/null 2>&1 &
             SERVER_PID=$!
             sleep 1
             node -e '
               const fs = require("fs");
               const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
               const localBase = "http://127.0.0.1:8787";
-              m.iconUrl = localBase + "/pwa-512x512.png";
-              m.maskableIconUrl = localBase + "/pwa-maskable-512x512.png";
-              if (Array.isArray(m.shortcuts)) {
-                m.shortcuts = m.shortcuts.map((s) => ({
-                  ...s,
-                  chosenIconUrl: localBase + "/pwa-192x192.png",
-                }));
+              if (process.env.USE_LOCAL_ICONS === "true") {
+                m.iconUrl = localBase + "/pwa-512x512.png";
+                m.maskableIconUrl = localBase + "/pwa-maskable-512x512.png";
+                if (Array.isArray(m.shortcuts)) {
+                  m.shortcuts = m.shortcuts.map((s) => ({
+                    ...s,
+                    chosenIconUrl: localBase + "/pwa-192x192.png",
+                  }));
+                }
+              }
+              if (process.env.USE_LOCAL_MANIFEST === "true") {
+                m.webManifestUrl = localBase + "/manifest.webmanifest";
               }
               fs.writeFileSync("twa-manifest.json", JSON.stringify(m, null, 2));
             '
