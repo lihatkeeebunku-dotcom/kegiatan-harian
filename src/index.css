@@ -1,0 +1,218 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f3f6fc;
+  --aurora-1: rgba(255, 206, 178, 0.62);
+  --aurora-2: rgba(169, 222, 255, 0.62);
+  --aurora-3: rgba(212, 198, 255, 0.6);
+  --aurora-4: rgba(182, 240, 220, 0.42);
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-solid: #ffffff;
+  --surface-soft: rgba(255, 255, 255, 0.56);
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-strong: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.86);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --ink: #1b223b;
+  --muted: #5a6380;
+  --line: rgba(30, 41, 82, 0.09);
+  --accent: #5559e0;
+  --accent-hover: #4448cf;
+  --on-accent: #ffffff;
+  --ai-surface: rgba(196, 184, 255, 0.42);
+  --ai-border: rgba(255, 255, 255, 0.78);
+  --ai-ink: #3c3499;
+  --shadow-card: 0 10px 34px -16px rgba(34, 48, 92, 0.16), 0 2px 6px rgba(34, 48, 92, 0.04);
+  --shadow-hero: 0 18px 42px -18px rgba(235, 118, 72, 0.34), 0 4px 12px rgba(34, 48, 92, 0.08);
+  --shift-p: #ffdf8a;
+  --shift-p-ink: #47200a;
+  --shift-s: #ffd4b8;
+  --shift-s-ink: #5a250a;
+  --shift-m: #c8cffc;
+  --shift-m-ink: #1b2266;
+  --shift-l: #c6ecc4;
+  --shift-l-ink: #144019;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0f1224;
+  --aurora-1: rgba(126, 98, 255, 0.28);
+  --aurora-2: rgba(56, 189, 248, 0.2);
+  --aurora-3: rgba(244, 148, 112, 0.16);
+  --aurora-4: rgba(52, 211, 153, 0.14);
+  --surface: rgba(26, 30, 58, 0.66);
+  --surface-solid: #1a1e3a;
+  --surface-soft: rgba(42, 48, 86, 0.56);
+  --glass-bg: rgba(25, 29, 56, 0.62);
+  --glass-bg-strong: rgba(31, 36, 68, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --ink: #f2f4ff;
+  --muted: #a4acd0;
+  --line: rgba(255, 255, 255, 0.09);
+  --accent: #9196ff;
+  --accent-hover: #a8acff;
+  --on-accent: #101330;
+  --ai-surface: rgba(115, 96, 224, 0.28);
+  --ai-border: rgba(196, 188, 255, 0.22);
+  --ai-ink: #d4d1ff;
+  --shadow-card: 0 14px 38px -18px rgba(0, 0, 0, 0.62), 0 2px 6px rgba(0, 0, 0, 0.24);
+  --shadow-hero: 0 20px 46px -18px rgba(0, 0, 0, 0.68);
+  --shift-p: #6d530e;
+  --shift-p-ink: #ffe9ad;
+  --shift-s: #7a3c1d;
+  --shift-s-ink: #ffd7c2;
+  --shift-m: #343d8a;
+  --shift-m-ink: #e2e6ff;
+  --shift-l: #205223;
+  --shift-l-ink: #ccf5cc;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.aurora-canvas {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(at 4% 8%, var(--aurora-1) 0px, transparent 52%),
+    radial-gradient(at 52% 2%, var(--aurora-2) 0px, transparent 48%),
+    radial-gradient(at 94% 18%, var(--aurora-3) 0px, transparent 52%),
+    radial-gradient(at 84% 92%, var(--aurora-4) 0px, transparent 52%),
+    radial-gradient(at 14% 94%, var(--aurora-2) 0px, transparent 46%);
+  background-attachment: fixed;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-card {
+  background-color: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card), var(--glass-inset);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease, background-color 200ms ease;
+}
+
+.glass-ai {
+  background: linear-gradient(145deg, var(--ai-surface), var(--glass-bg));
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--ai-border);
+  box-shadow: var(--shadow-card), var(--glass-inset);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+}
+
+.glass-nav {
+  background-color: var(--glass-bg-strong);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+}
+
+.dash-card {
+  box-shadow: var(--shadow-card);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+}
+
+.dash-hero {
+  box-shadow: var(--shadow-hero);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 280ms ease;
+}
+
+.dash-spring {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 180ms ease, color 180ms ease, opacity 180ms ease;
+}
+
+@keyframes dash-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dash-enter {
+  animation: dash-enter 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Official-style Google Sign-In button */
+.gsi-material-button {
+  -webkit-user-select: none;
+  user-select: none;
+  appearance: none;
+  background-color: #ffffff;
+  border: 1px solid #d2d6dc;
+  border-radius: 12px;
+  color: #1f1f1f;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  height: 44px;
+  padding: 0 18px;
+  position: relative;
+  text-align: center;
+  transition: background-color 180ms ease, box-shadow 180ms ease, transform 120ms ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.dark .gsi-material-button {
+  background-color: #1f264c;
+  border-color: #364078;
+  color: #eef0ff;
+}
+
+.gsi-material-button:hover:not(:disabled) {
+  box-shadow: 0 2px 10px -2px rgba(22, 32, 61, 0.16);
+}
+
+.gsi-material-button:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.gsi-material-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.gsi-material-button-icon {
+  height: 20px;
+  width: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}

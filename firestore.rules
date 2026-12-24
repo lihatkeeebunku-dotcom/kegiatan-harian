@@ -1,0 +1,177 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation blueprint: UserState
+    function isValidUserState(data, userId) {
+      return data.keys().hasAll(['ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'loc',
+          'shiftHours',
+          'prayerAlerts',
+          'shifts',
+          'shiftPartners',
+          'shiftEventIds',
+          'workoutDoneMap',
+          'widgets',
+          'compactWidgets',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (!('loc' in data) || (data.loc is map && data.loc.keys().size() <= 8))
+        && (!('shiftHours' in data) || (data.shiftHours is map && data.shiftHours.keys().size() <= 5))
+        && (!('prayerAlerts' in data) || (data.prayerAlerts is map && data.prayerAlerts.keys().size() <= 5))
+        && (!('shifts' in data) || (data.shifts is map && data.shifts.keys().size() <= 1500))
+        && (!('shiftPartners' in data) || (data.shiftPartners is map && data.shiftPartners.keys().size() <= 1500))
+        && (!('shiftEventIds' in data) || (data.shiftEventIds is map && data.shiftEventIds.keys().size() <= 1500))
+        && (!('workoutDoneMap' in data) || (data.workoutDoneMap is map && data.workoutDoneMap.keys().size() <= 1500))
+        && (!('widgets' in data) || (data.widgets is list && data.widgets.size() <= 10 && (data.widgets.size() == 0 || data.widgets[0] is map)))
+        && (!('compactWidgets' in data) || data.compactWidgets is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: Task
+    function isValidTask(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'priority', 'project', 'completed', 'repeat', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'notes',
+          'dueDate',
+          'dueTime',
+          'priority',
+          'project',
+          'completed',
+          'completedAt',
+          'reminderTime',
+          'reminderReason',
+          'reminderNotifiedDate',
+          'repeat',
+          'googleEventId',
+          'subTasks',
+          'clientCreatedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 10))
+        && (!('dueTime' in data) || (data.dueTime is string && data.dueTime.size() <= 5))
+        && data.priority is int && data.priority in [1, 2, 3, 4]
+        && data.project is string && data.project in ['Pribadi', 'Kerja', 'Rumah', 'Kesehatan', 'Belanja']
+        && data.completed is bool
+        && (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 40))
+        && (!('reminderTime' in data) || (data.reminderTime is string && data.reminderTime.size() <= 5))
+        && (!('reminderReason' in data) || (data.reminderReason is string && data.reminderReason.size() <= 400))
+        && (!('reminderNotifiedDate' in data) || (data.reminderNotifiedDate is string && data.reminderNotifiedDate.size() <= 10))
+        && data.repeat is string && data.repeat in ['none', 'daily', 'weekly']
+        && (!('googleEventId' in data) || (data.googleEventId is string && data.googleEventId.size() <= 256))
+        && (!('subTasks' in data) || (data.subTasks is list && data.subTasks.size() <= 20 && (data.subTasks.size() == 0 || data.subTasks[0] is map)))
+        && (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserState(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserState(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'loc',
+          'shiftHours',
+          'prayerAlerts',
+          'shifts',
+          'shiftPartners',
+          'shiftEventIds',
+          'workoutDoneMap',
+          'widgets',
+          'compactWidgets',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(taskId)
+          && isOwner(userId)
+          && isValidTask(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(taskId)
+          && isOwner(userId)
+          && isValidTask(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'notes',
+            'dueDate',
+            'dueTime',
+            'priority',
+            'project',
+            'completed',
+            'completedAt',
+            'reminderTime',
+            'reminderReason',
+            'reminderNotifiedDate',
+            'repeat',
+            'googleEventId',
+            'subTasks',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

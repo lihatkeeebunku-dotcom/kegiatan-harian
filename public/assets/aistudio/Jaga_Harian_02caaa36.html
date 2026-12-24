@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<title>Jaga Harian</title>
+<meta name="claude:search" content="Aplikasi kegiatan harian dalam bahasa Indonesia: jadwal shift kerja dengan pindai foto, jadwal sholat, dan tab workout dengan pelatih AI.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f1f4fb;--card:#fff;--ink:#17213f;--mut:#616b8a;--line:#e2e7f4;--soft:#eef1fb;--acc:#4b4fd6;--on:#fff;--P:#ffdf8a;--S:#ffbd96;--M:#bcc3fa;--L:#bfe8bd;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1330;--card:#1a2046;--ink:#eef0ff;--mut:#a3abd1;--line:#2c346a;--soft:#232a58;--acc:#8f93ff;--on:#10143a;--P:#70550c;--S:#7c3a1b;--M:#3a4296;--L:#245a25}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1330;--card:#1a2046;--ink:#eef0ff;--mut:#a3abd1;--line:#2c346a;--soft:#232a58;--acc:#8f93ff;--on:#10143a;--P:#70550c;--S:#7c3a1b;--M:#3a4296;--L:#245a25}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:18px 16px 100px}h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em}h2{font-size:16px;margin:0 0 10px}p{margin:6px 0;color:var(--mut)}#head{margin-bottom:16px;font-size:14px}
+button,input,select,textarea,.btn{font:inherit;color:var(--ink);background:var(--soft);border:0;border-radius:14px;padding:11px 13px}
+button{cursor:pointer;font-weight:600}button.go{background:var(--acc);color:var(--on);width:100%}
+input,textarea,select{width:100%;margin:4px 0}input[type=checkbox]{accent-color:var(--acc);transform:scale(1.4);margin-right:10px}
+section{background:var(--card);border-radius:24px;padding:18px;margin:12px 0;box-shadow:0 8px 24px -18px #1b2460}
+nav{position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:536px;margin:auto;display:flex;gap:4px;padding:6px;background:var(--card);border-radius:24px;box-shadow:0 8px 30px -8px #1b246055;z-index:5}
+nav button{flex:1;background:none;font-size:12px;padding:7px 2px;color:var(--mut)}nav button::before{display:block;font-size:20px}
+nav [data-t=hari]::before{content:"🏠"}nav [data-t=shift]::before{content:"🗓️"}nav [data-t=sholat]::before{content:"🕌"}nav [data-t=workout]::before{content:"💪"}
+nav button.on{background:var(--acc);color:var(--on)}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#dShiftBox{position:relative;overflow:hidden;min-height:170px;padding:24px;background:linear-gradient(135deg,#59607f,#2f3558)!important;color:#fff}
+#dShiftBox h2{font-weight:600;font-size:14px}#dShiftBox p{color:inherit}#dShift{display:block;font-size:42px!important;line-height:1.15;font-weight:800}
+#dShiftBox::after{content:"🗓️";position:absolute;right:18px;top:22px;font-size:64px}
+#dShiftBox.P{background:linear-gradient(135deg,#ffe08a,#ffad80)!important;color:#47200a}#dShiftBox.P::after{content:"🌅"}
+#dShiftBox.S{background:linear-gradient(135deg,#8fd3ff,#ffd38a)!important;color:#0d2f4f}#dShiftBox.S::after{content:"☀️"}
+#dShiftBox.M{background:linear-gradient(135deg,#232a6e,#6a4bb0)!important;color:#fff}#dShiftBox.M::after{content:"🌙"}
+#dShiftBox.L{background:linear-gradient(135deg,#b9f0c2,#7fd8d0)!important;color:#0c3b30}#dShiftBox.L::after{content:"🌿"}
+#dSholat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#dSholat .row{flex-direction:column;gap:0;padding:10px;background:var(--soft);border-radius:16px}#dSholat b{font-size:19px}#dSholat .row.next{background:var(--acc);color:var(--on)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}.cal button{padding:7px 0;line-height:1.25;font-size:13px}
+.P{background:var(--P)!important}.S{background:var(--S)!important}.M{background:var(--M)!important}.L{background:var(--L)!important}
+.today{outline:3px solid var(--acc)}.pr{display:flex;justify-content:space-between;padding:13px 14px;margin:6px 0;background:var(--soft);border-radius:16px}.pr.next{background:var(--acc);color:var(--on);font-weight:800}
+.msg{white-space:pre-wrap;padding:12px 14px;border-radius:18px;background:var(--soft);margin:8px 0}.me{margin-left:40px;background:var(--acc);color:var(--on)}
+[hidden]{display:none!important}[hidden]{display:none!important}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.chips button.on{background:var(--acc);color:var(--on)}#main{background:var(--soft);border-radius:20px;padding:16px;text-align:center}#main .chips{justify-content:center}#main .chips button{background:var(--card)}#jam{font-size:64px;font-weight:800;font-variant-numeric:tabular-nums}progress{width:100%;accent-color:var(--acc)}
+nav [data-t=progres]::before{content:"📈"}.stat,.banding{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.stat div{background:var(--soft);border-radius:16px;padding:10px;font-size:12px}.stat b{display:block;font-size:28px}.banding{grid-template-columns:1fr 1fr}.banding img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:16px;background:var(--soft)}#grafik{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-size:13px}#grafik span{padding:8px 0;border-radius:10px;background:var(--soft)}#grafik span.ok{background:var(--acc);color:var(--on);font-weight:800}
+</style></head><body><main>
+<h1>Jaga Harian</h1><p id="head"></p>
+<nav><button data-t="hari" class="on">Ringkasan</button><button data-t="shift">Shift</button><button data-t="sholat">Sholat</button><button data-t="workout">Workout</button><button data-t="progres">Progres</button></nav>
+
+<div id="hari"><input id="tgl" type="date" aria-label="Tanggal ringkasan">
+<section class="" id="dShiftBox"><h2>Shift</h2><b id="dShift" style="font-size:24px"></b><p id="dBesok"></p></section>
+<section><h2>Sholat</h2><div id="dSholat"></div></section>
+<section><h2>Workout</h2><label><input type="checkbox" id="done" style="width:auto"> Sudah latihan</label><p id="dCek"></p><p id="dSaran"></p></section>
+</div>
+
+<div id="shift" hidden>
+<section><div class="row"><button id="prev" aria-label="Bulan sebelumnya">‹</button><h2 id="mon"></h2><button id="next" aria-label="Bulan berikutnya">›</button></div>
+<div class="cal" id="cal"></div><p>Ketuk tanggal untuk ganti: P pagi, S siang, M malam, L libur.</p></section>
+<section><h2>Pindai foto jadwal</h2><p>Hasil masuk ke bulan yang sedang ditampilkan.</p>
+<input id="foto" type="file" accept="image/*">
+<button class="go" id="scan">Pindai foto</button><p id="scanMsg"></p><select id="pilih" aria-label="Pilih nama" hidden></select><button id="pakai" hidden>Pakai hasil ini</button></section>
+</div>
+
+<div id="sholat" hidden><section><h2>Jadwal hari ini</h2><div id="times"></div>
+<p>Dihitung dengan sudut Kemenag (Subuh 20°, Isya 18°, ihtiyat 2 menit). Cocokkan dengan jadwal resmi.</p></section>
+<section><h2>Lokasi</h2><p>Awalnya Muntilan (WIB).</p><input id="lat" type="number" step="any" aria-label="Lintang"><input id="lng" type="number" step="any" aria-label="Bujur"><select id="tz" aria-label="Zona waktu"><option value="7">WIB</option><option value="8">WITA</option><option value="9">WIT</option></select></section></div>
+
+<div id="workout" hidden><section><h2>Trainer AI</h2><p>Trainer tahu shift kamu hari ini. Ceritakan target, waktu, alat, dan cedera kalau ada.</p>
+<p>Badanmu hari ini?</p><div class="chips" id="kondisi"><button class="on">😀 Segar</button><button>😐 Biasa</button><button>🥱 Capek</button></div>
+<p>Punya waktu?</p><div class="chips" id="durasi"><button>5 menit</button><button class="on">10 menit</button><button>20 menit</button></div>
+<button class="go" id="buat">Buat latihan untukku</button><p id="info" aria-live="polite"></p>
+<div id="main" hidden><p id="ke"></p><h2 id="gerak"></h2><p id="cara"></p><div id="jam"></div><progress id="bar" max="1" value="0"></progress>
+<div class="chips"><button id="jeda">Mulai</button><button id="lewati">Lewati</button><button id="sakit">Ada yang sakit</button></div></div>
+<h2>Ngobrol dengan trainer</h2><div class="chips" id="cepat"><button>Peregangan untuk pinggang pegal</button><button>Tips tidur setelah shift malam</button><button>Versi lebih ringan</button></div><div id="chat"></div><textarea id="tanya" rows="2" placeholder="Contoh: latihan 15 menit tanpa alat"></textarea><button class="go" id="kirim">Kirim</button>
+<button id="jadiCek" style="width:100%;margin-top:8px">✅ Jadikan ceklist dari obrolan</button><p id="cekInfo" aria-live="polite"></p>
+<h2>Ceklist hari ini</h2><div id="cek"></div></section></div>
+<div id="progres" hidden>
+<section><h2>Latihanmu</h2><div class="stat"><div><b id="s7"></b>7 hari terakhir</div><div><b id="s30"></b>30 hari terakhir</div><div><b id="sr"></b>hari beruntun</div></div><p>14 hari terakhir:</p><div id="grafik"></div></section>
+<section><h2>Tambah foto progres</h2><input id="ftgl" type="date" aria-label="Tanggal foto"><input id="fprog" type="file" accept="image/*"><p id="finfo">Foto hanya disimpan di browser perangkat ini dan tidak dikirim ke AI.</p></section>
+<section><h2>Bandingkan</h2><div class="banding"><div><select id="a" aria-label="Foto awal"></select><img id="ia" alt="Foto awal"><button id="ha">Hapus</button></div><div><select id="b" aria-label="Foto pembanding"></select><img id="ib" alt="Foto pembanding"><button id="hb">Hapus</button></div></div></section></div>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const nm={P:"Pagi",S:"Siang",M:"Malam",L:"Libur"},pad=n=>String(n).padStart(2,"0");
+const key=(y,m,d)=>`${y}-${pad(m+1)}-${pad(d)}`;
+let shifts=load("shifts",{}),view=new Date();view.setDate(1);
+const todayKey=()=>{const n=new Date();return key(n.getFullYear(),n.getMonth(),n.getDate())};
+
+function cal(){
+  const y=view.getFullYear(),m=view.getMonth(),c=$("cal");
+  $("mon").textContent=view.toLocaleDateString("id-ID",{month:"long",year:"numeric"});
+  c.textContent="";
+  ["Sen","Sel","Rab","Kam","Jum","Sab","Min"].forEach(h=>{const s=document.createElement("b");s.textContent=h;c.append(s)});
+  for(let i=0;i<(view.getDay()+6)%7;i++)c.append(document.createElement("span"));
+  for(let d=1;d<=new Date(y,m+1,0).getDate();d++){
+    const k=key(y,m,d),v=shifts[k]||"",b=document.createElement("button");
+    b.textContent=d+"\n"+(v||"·");b.style.whiteSpace="pre";b.className=v+(k===todayKey()?" today":"");
+    b.onclick=()=>{const o=["","P","S","M","L"];shifts[k]=o[(o.indexOf(v)+1)%5];save("shifts",shifts);cal();tick()};
+    c.append(b);
+  }
+}
+$("prev").onclick=()=>{view.setMonth(view.getMonth()-1);cal()};
+$("next").onclick=()=>{view.setMonth(view.getMonth()+1);cal()};
+
+const loc=load("loc",{lat:-7.58,lng:110.29,tz:7});
+const isoNow=()=>new Date(Date.now()+loc.tz*36e5).toISOString().slice(0,10);
+let done=load("done",{});
+function dash(){
+  const d=$("tgl").value||isoNow(),v=shifts[d]||"";
+  const b=new Date(d+"T00:00:00Z");b.setUTCDate(b.getUTCDate()+1);
+  $("dShiftBox").className=v;
+  $("dShift").textContent=nm[v]||"Belum diisi";
+  $("dBesok").textContent="Besoknya: "+(nm[shifts[b.toISOString().slice(0,10)]]||"belum diisi");
+  $("dSholat").textContent="";
+  prayers(d).forEach(([a,m])=>{const p=document.createElement("div");p.className="row";if(d===isoNow()){const c=new Date(Date.now()+loc.tz*36e5),t=c.getUTCHours()*60+c.getUTCMinutes();const nx=prayers(d).find(q=>q[0]!=="Terbit"&&q[1]>t);if(nx&&nx[0]===a)p.className="row next"}const x=document.createElement("span"),z=document.createElement("b");x.textContent=a;z.textContent=hm(m);p.append(x,z);$("dSholat").append(p)});
+  $("done").checked=!!done[d];
+  const last=log.filter(x=>x.role==="assistant").at(-1);
+  $("dSaran").textContent=last?"Saran terakhir trainer: "+last.content.slice(0,200)+(last.content.length>200?"…":""):"Belum ada saran. Tanya di tab Workout.";
+}
+$("tgl").onchange=dash;
+$("done").onchange=e=>{done[$("tgl").value||isoNow()]=e.target.checked;save("done",done)};
+function prayers(ds){
+  const now=ds?new Date(ds+"T00:00:00Z"):new Date(Date.now()+loc.tz*36e5),r=Math.PI/180;
+  const n=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),12)/864e5-10957.5-loc.lng/360;
+  const g=(357.529+.98560028*n)*r,q=280.459+.98564736*n,L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*r,e=(23.439-36e-8*n)*r;
+  const ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L))/r/15,dec=Math.asin(Math.sin(e)*Math.sin(L));
+  let eq=q/15-ra;eq-=24*Math.round(eq/24);
+  const noon=12+loc.tz-loc.lng/15-eq,p=loc.lat*r;
+  const h=a=>Math.acos((Math.sin(a*r)-Math.sin(p)*Math.sin(dec))/(Math.cos(p)*Math.cos(dec)))/r/15;
+  const asr=Math.atan(1/(1+Math.tan(Math.abs(p-dec))))/r;
+  return [["Subuh",noon-h(-20),2],["Terbit",noon-h(-.833),-2],["Dzuhur",noon,3],["Ashar",noon+h(asr),2],["Maghrib",noon+h(-.833),2],["Isya",noon+h(-18),2]]
+    .map(([a,t,i])=>[a,Math.ceil(t*60)+i]);
+}
+const hm=m=>pad(Math.floor(m/60)%24)+":"+pad(m%60);
+function tick(){
+  const now=new Date(Date.now()+loc.tz*36e5),cur=now.getUTCHours()*60+now.getUTCMinutes(),t=prayers();
+  const nx=t.find(x=>x[0]!=="Terbit"&&x[1]>cur)||t[0],left=(nx[1]-cur+1440)%1440;
+  $("times").textContent="";
+  t.forEach(([a,m])=>{const d=document.createElement("div");d.className="pr"+(a===nx[0]?" next":"");const x=document.createElement("span"),z=document.createElement("span");x.textContent=a;z.textContent=hm(m);d.append(x,z);$("times").append(d)});
+  $("head").textContent=`Shift hari ini: ${nm[shifts[todayKey()]]||"belum diisi"}. ${nx[0]} ${hm(nx[1])}, ${Math.floor(left/60)} jam ${left%60} menit lagi.`;
+  if(!$("tgl").value)$("tgl").value=isoNow();
+  dash();
+}
+["lat","lng","tz"].forEach(k=>{$(k).value=loc[k];$(k).onchange=()=>{const v=parseFloat($(k).value);if(!isNaN(v)){loc[k]=v;save("loc",loc);tick()}}});
+
+try{localStorage.removeItem("link")}catch{}
+
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>{x.classList.toggle("on",x===b);$(x.dataset.t).hidden=x!==b});dash();
+});
+
+const ai=window.claude?window.claude.use("sample"):Promise.resolve(null);
+const pesan={rate_limited:"Batas pemakaian AI tercapai, coba lagi nanti.",not_granted:"Izin memakai AI belum diberikan. Muat ulang halaman lalu pilih izinkan.",images_unavailable:"Tampilan ini tidak bisa mengirim foto ke AI. Coba buka di claude.ai lewat browser.",image_rejected:"Format foto tidak bisa dibaca. Coba tangkapan layar (screenshot) dari foto itu.",invalid_json:"Hasil baca tidak jelas. Potong foto lebih dekat ke baris namamu.",session_expired:"Sesi habis, silakan masuk lagi."};
+const gagal=e=>(pesan[e.code]||"AI gagal merespons. Coba lagi.")+` (kode: ${e.code||e.name||"tidak diketahui"})`;
+async function jpeg(f){
+  try{const img=await createImageBitmap(f),k=Math.min(1,2000/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    const b=await new Promise(r=>c.toBlob(r,"image/jpeg",.92));if(b)return b}catch{}
+  throw{code:"image_rejected"};
+}
+let hasil=null;
+$("scan").onclick=async()=>{
+  const f=$("foto").files[0],msg=$("scanMsg");$("pakai").hidden=$("pilih").hidden=true;
+  if(!f){msg.textContent="Pilih foto jadwal dulu.";return}
+  const s=await ai;if(!s){msg.textContent="Pindai AI tidak tersedia di tampilan ini.";return}
+  const y=view.getFullYear(),m=view.getMonth(),n=new Date(y,m+1,0).getDate(),bulan=$("mon").textContent;
+  $("scan").disabled=true;msg.textContent="Membaca semua nama\u2026 bisa 1\u20132 menit, jangan tutup halaman.";
+  try{
+    const o=await s.json(`Foto ini tabel jadwal shift bulan ${m+1}/${y} (${n} hari). Baca SEMUA baris orang. Balas JSON saja: {"orang":[{"nama":"","kode":""}]}. "kode" adalah string tepat ${n} karakter, karakter ke-1 untuk tanggal 1 dan seterusnya. P pagi, S siang/sore, M malam, L libur/cuti/off/lepas, - untuk sel kosong, tidak terbaca, atau di luar foto. Samakan singkatan di foto (lihat legenda) ke kode itu. Jangan menebak.`,{images:[await jpeg(f)],cache:false,modelTier:"complex"});
+    const orang=(o.orang||[]).filter(x=>x.nama&&/[PSML]/.test(x.kode||""));
+    if(!orang.length){msg.textContent="Tidak ada baris yang terbaca. Coba foto yang lebih jelas atau dipotong per bagian."}
+    else{
+      const sel=$("pilih");sel.textContent="";sel.add(new Option("Pilih namamu",""));orang.forEach((x,i)=>sel.add(new Option(x.nama,i)));sel.hidden=false;
+      msg.textContent=`${orang.length} nama terbaca untuk ${bulan}. Pilih namamu.`;
+      sel.onchange=()=>{
+        $("pakai").hidden=true;const x=orang[sel.value];if(sel.value===""||!x)return;
+        save("nama",x.nama);
+        hasil=[...x.kode.slice(0,n)].map((v,d)=>[key(y,m,d+1),v]).filter(h=>nm[h[1]]);
+        msg.textContent=`Cek dulu (${bulan}): `+hasil.map(([k,v])=>+k.slice(8)+"="+v).join(", ")+(x.kode.length!==n?". Perhatian: jumlah hari yang terbaca tidak pas, tanggalnya bisa bergeser.":"");
+        $("pakai").hidden=false;
+      };
+      const lama=orang.findIndex(x=>x.nama===load("nama",""));if(lama>=0){sel.value=lama;sel.onchange()}
+    }
+  }catch(e){msg.textContent=gagal(e)}
+  $("scan").disabled=false;
+};
+$("pakai").onclick=()=>{hasil.forEach(([k,v])=>shifts[k]=v);save("shifts",shifts);cal();tick();$("pakai").hidden=true;$("scanMsg").textContent="Jadwal terisi."};
+
+let log=load("chat",[]);
+function bubble(m){const d=document.createElement("div");d.className="msg"+(m.role==="user"?" me":"");d.textContent=m.content;$("chat").append(d);return d}
+log.forEach(bubble);
+$("kirim").onclick=async()=>{
+  const q=$("tanya").value.trim();if(!q)return;
+  const s=await ai,me=bubble({role:"user",content:q}),out=bubble({role:"assistant",content:"Sebentar…"});
+  if(!s){out.textContent="Trainer AI tidak tersedia di tampilan ini.";return}
+  $("kirim").disabled=true;
+  const sys=`Kamu pelatih kebugaran yang ramah, jawab ringkas dalam bahasa Indonesia tanpa markdown. Shift pengguna hari ini: ${nm[shifts[todayKey()]]||"tidak diketahui"}. Sesuaikan intensitas dengan kelelahan shift. Jika ada nyeri dada, pusing, sesak, atau cedera, sarankan berhenti dan periksa ke dokter.`;
+  try{
+    const r=await s([{role:"user",content:sys},{role:"assistant",content:"Siap."},...log.slice(-8),{role:"user",content:q}],{cache:false,onText:({text})=>out.textContent=text});
+    out.textContent=r.text;log.push({role:"user",content:q},{role:"assistant",content:r.text});log=log.slice(-20);save("chat",log);$("tanya").value="";
+  }catch(e){out.textContent=gagal(e)}
+  $("kirim").disabled=false;
+};
+["kondisi","durasi"].forEach(id=>$(id).onclick=e=>{if(e.target.tagName==="BUTTON")[...$(id).children].forEach(b=>b.classList.toggle("on",b===e.target))});
+const pilih=id=>$(id).querySelector(".on").textContent;
+$("cepat").onclick=e=>{if(e.target.tagName==="BUTTON"&&!$("kirim").disabled){$("tanya").value=e.target.textContent;$("kirim").click()}};
+let plan=[],i=0,sisa=0,timer=null;
+function show(){const x=plan[i];$("ke").textContent=`Gerakan ${i+1} dari ${plan.length}`;$("gerak").textContent=x.nama;$("cara").textContent=x.cara;$("jam").textContent=sisa;$("bar").value=i/plan.length}
+function stop(){clearInterval(timer);timer=null;$("jeda").textContent="Lanjut"}
+function go(n){i=n;if(i>=plan.length){stop();$("main").hidden=true;done[isoNow()]=true;save("done",done);dash();$("info").textContent="🎉 Selesai! Latihan hari ini sudah dicentang di Ringkasan.";return}sisa=plan[i].detik;show()}
+$("jeda").onclick=()=>{if(timer)return stop();$("jeda").textContent="Jeda";timer=setInterval(()=>{sisa--;$("jam").textContent=sisa;if(sisa<=0){stop();if(navigator.vibrate)navigator.vibrate(300);go(i+1);if(i<plan.length)$("jeda").textContent="Mulai"}},1000)};
+$("lewati").onclick=()=>{stop();go(i+1)};
+$("sakit").onclick=()=>{stop();$("info").textContent="Berhenti dulu. Kalau ada nyeri dada, sesak, atau pusing berat, segera cari pertolongan medis. Untuk nyeri otot atau sendi, jangan dipaksakan dan periksakan bila tidak membaik."};
+$("buat").onclick=async()=>{
+  const s=await ai;if(!s){$("info").textContent="Trainer AI tidak tersedia di tampilan ini.";return}
+  stop();$("main").hidden=true;$("buat").disabled=true;$("info").textContent="Trainer sedang menyusun latihan…";
+  try{
+    const o=await s.json(`Susun latihan aman tanpa alat. Kondisi: ${pilih("kondisi")}. Durasi: ${pilih("durasi")}. Shift hari ini: ${nm[shifts[isoNow()]]||"tidak diketahui"}. Permintaan terakhir pengguna: ${log.filter(m=>m.role==="user").slice(-3).map(m=>m.content).join("; ")||"tidak ada"}. Sertakan pemanasan, istirahat, dan pendinginan sebagai gerakan tersendiri. Balas JSON saja, bahasa Indonesia: {"pesan":"semangat singkat","latihan":[{"nama":"","cara":"satu kalimat","detik":30}]}`,{cache:false});
+    plan=(o.latihan||[]).filter(x=>x.nama&&x.detik>0).map(x=>({...x,detik:Math.min(Math.round(x.detik),600)}));
+    if(!plan.length)throw{};
+    $("info").textContent=o.pesan||"";$("main").hidden=false;go(0);$("jeda").textContent="Mulai";
+  }catch(e){$("info").textContent=gagal(e)}
+  $("buat").disabled=false;
+};
+const ceks=load("ceks",{});
+function renderCek(){
+  const t=isoNow(),list=ceks[t]||[],box=$("cek");box.textContent=list.length?"":"Belum ada. Konsultasi dulu, lalu jadikan ceklist.";
+  list.forEach(it=>{const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span");l.className="pr";l.style.justifyContent="flex-start";c.type="checkbox";c.style.width="auto";c.checked=it.ok;s.textContent=it.t;if(it.ok)s.style.textDecoration="line-through";
+    c.onchange=()=>{it.ok=c.checked;done[t]=list.every(x=>x.ok);save("ceks",ceks);save("done",done);dash()};l.append(c,s);box.append(l)});
+  const d=ceks[$("tgl").value||t]||[];$("dCek").textContent=d.length?`Ceklist: ${d.filter(x=>x.ok).length} dari ${d.length} selesai.`:"";
+}
+const dashAwal=dash;dash=()=>{dashAwal();renderCek()};$("tgl").onchange=dash;
+$("jadiCek").onclick=async()=>{
+  const info=$("cekInfo"),s=await ai;
+  if(!s){info.textContent="Trainer AI tidak tersedia di tampilan ini.";return}
+  if(!log.length){info.textContent="Konsultasi dulu dengan trainer di atas.";return}
+  $("jadiCek").disabled=true;info.textContent="Menyusun ceklist…";
+  try{
+    const o=await s.json(`Dari obrolan pelatih dan pengguna ini, buat ceklist latihan hari ini, maksimal 8 butir, hanya yang disarankan pelatih dan sesuai keluhan terbaru. Jika tidak ada latihan yang disarankan, kosongkan. Balas JSON saja: {"butir":["nama gerakan, jumlah atau durasi"]}. Obrolan: ${JSON.stringify(log.slice(-6))}`,{cache:false});
+    const b=(o.butir||[]).slice(0,8);
+    if(b.length){ceks[isoNow()]=b.map(t=>({t:String(t),ok:false}));done[isoNow()]=false;save("ceks",ceks);save("done",done);dash();info.textContent="Ceklist siap."}
+    else info.textContent="Belum ada latihan yang bisa dijadikan ceklist. Minta trainer menyarankan gerakan dulu.";
+  }catch(e){info.textContent=gagal(e)}
+  $("jadiCek").disabled=false;
+};
+const mundur=n=>new Date(Date.parse(isoNow())-n*864e5).toISOString().slice(0,10);
+function statistik(){
+  const hit=n=>[...Array(n).keys()].filter(i=>done[mundur(i)]).length;
+  $("s7").textContent=hit(7);$("s30").textContent=hit(30);
+  let i=done[mundur(0)]?0:1,r=0;while(done[mundur(i++)])r++;$("sr").textContent=r;
+  $("grafik").textContent="";
+  for(let j=13;j>=0;j--){const d=mundur(j),s=document.createElement("span");s.textContent=+d.slice(8);if(done[d]){s.className="ok";s.title="Latihan selesai"}$("grafik").append(s)}
+}
+let foto=load("foto",[]);
+function tampil(){$("ia").hidden=$("ib").hidden=!foto.length;if(foto.length){$("ia").src=foto[$("a").value].src;$("ib").src=foto[$("b").value].src}}
+function daftar(){
+  ["a","b"].forEach(id=>{$(id).textContent="";foto.forEach((f,i)=>$(id).add(new Option(f.tgl,i)))});
+  if(foto.length){$("a").value=0;$("b").value=foto.length-1}tampil();
+}
+$("a").onchange=$("b").onchange=tampil;
+const simpanFoto=baru=>{try{localStorage.setItem("foto",JSON.stringify(baru));return true}catch{return false}};
+$("fprog").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const img=await createImageBitmap(f),k=Math.min(1,640/Math.max(img.width,img.height)),c=document.createElement("canvas");
+    c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    const baru=[...foto,{tgl:$("ftgl").value||isoNow(),src:c.toDataURL("image/jpeg",.75)}].sort((x,y)=>x.tgl.localeCompare(y.tgl));
+    const ok=simpanFoto(baru);foto=baru;daftar();
+    $("finfo").textContent=ok?"Foto tersimpan di perangkat ini.":"Foto tampil, tapi tidak bisa disimpan (penyimpanan penuh atau diblokir). Hapus foto lama.";
+  }catch{$("finfo").textContent="Foto tidak bisa dibaca. Coba format JPG atau PNG."}
+  e.target.value="";
+};
+[["ha","a"],["hb","b"]].forEach(([btn,sel])=>$(btn).onclick=()=>{if(!foto.length)return;const x=$(btn);if(x.textContent==="Hapus"){x.textContent="Ketuk lagi untuk hapus";setTimeout(()=>x.textContent="Hapus",3000);return}foto.splice(+$(sel).value,1);simpanFoto(foto);x.textContent="Hapus";daftar()});
+daftar();
+const dashCek=dash;dash=()=>{dashCek();statistik()};
+cal();tick();setInterval(tick,30000);
+</script></body></html>

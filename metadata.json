@@ -1,0 +1,6 @@
+{
+  "name": "Jaga Harian",
+  "description": "Aplikasi kegiatan harian dengan pengingat otomatis AI, jadwal shift kerja dan partner jaga, jadwal sholat, pelatih workout AI, dan widget interaktif.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

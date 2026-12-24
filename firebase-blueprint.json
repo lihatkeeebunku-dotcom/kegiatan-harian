@@ -1,0 +1,60 @@
+{
+  "entities": {
+    "UserState": {
+      "title": "UserState",
+      "description": "Compact cloud-synced user preferences, shift schedule map, shift partners map, workout flags, and widget configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "loc": { "type": "object", "description": "Prayer coordinate config (lat, lng, tz, label)" },
+        "shiftHours": { "type": "object", "description": "Custom start/end hours for P, S, M shifts" },
+        "prayerAlerts": { "type": "object", "description": "Per-prayer notification settings" },
+        "shifts": { "type": "object", "description": "Map of YYYY-MM-DD to shift code P|S|M|L" },
+        "shiftPartners": { "type": "object", "description": "Map of YYYY-MM-DD to array of shift partner names" },
+        "shiftEventIds": { "type": "object", "description": "Map of YYYY-MM-DD to Google Calendar event ID" },
+        "workoutDoneMap": { "type": "object", "description": "Map of YYYY-MM-DD to boolean completion flag" },
+        "widgets": { "type": "array", "description": "Ordered home screen widget configuration (max 10)" },
+        "compactWidgets": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Daily Todoist-style task with optional AI reminder, recurring rule, Google Calendar link, and bounded sub-tasks.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "dueDate": { "type": "string", "maxLength": 10 },
+        "dueTime": { "type": "string", "maxLength": 5 },
+        "priority": { "type": "integer", "enum": [1, 2, 3, 4] },
+        "project": { "type": "string", "enum": ["Pribadi", "Kerja", "Rumah", "Kesehatan", "Belanja"] },
+        "completed": { "type": "boolean" },
+        "completedAt": { "type": "string", "maxLength": 40 },
+        "reminderTime": { "type": "string", "maxLength": 5 },
+        "reminderReason": { "type": "string", "maxLength": 400 },
+        "reminderNotifiedDate": { "type": "string", "maxLength": 10 },
+        "repeat": { "type": "string", "enum": ["none", "daily", "weekly"] },
+        "googleEventId": { "type": "string", "maxLength": 256 },
+        "subTasks": { "type": "array", "description": "Bounded list of sub-tasks (max 20)" },
+        "clientCreatedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "priority", "project", "completed", "repeat", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserState" },
+      "description": "Per-user private state, shift schedule, shift partners, prayer alerts, and widget layout."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Per-user daily tasks subcollection."
+    }
+  }
+}

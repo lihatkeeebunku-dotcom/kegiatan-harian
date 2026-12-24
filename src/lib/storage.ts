@@ -1,0 +1,173 @@
+import type { LocationConfig, PrayerAlertConfig, ShiftCode, ShiftHoursMap, WidgetConfig } from '../types';
+
+export const SHIFT_NAMES: Record<Exclude<ShiftCode, ''>, string> = {
+  P: 'Pagi',
+  S: 'Siang',
+  M: 'Malam',
+  L: 'Libur',
+};
+
+export const DEFAULT_SHIFT_HOURS: ShiftHoursMap = {
+  P: { start: '07:00', end: '14:00', nextDay: false },
+  S: { start: '14:00', end: '21:00', nextDay: false },
+  M: { start: '21:00', end: '07:00', nextDay: true },
+};
+
+export const DEFAULT_PRAYER_ALERTS: PrayerAlertConfig = {
+  enabled: false,
+  minutesBefore: 10,
+  prayers: {
+    Subuh: true,
+    Dzuhur: true,
+    Ashar: true,
+    Maghrib: true,
+    Isya: true,
+  },
+};
+
+export function shiftCrossesMidnight(start: string, end: string): boolean {
+  return end <= start;
+}
+
+export const SHIFT_HOURS: Record<Exclude<ShiftCode, ''>, { start: string; end: string; nextDay?: boolean } | null> = {
+  P: DEFAULT_SHIFT_HOURS.P,
+  S: DEFAULT_SHIFT_HOURS.S,
+  M: DEFAULT_SHIFT_HOURS.M,
+  L: null,
+};
+
+export const DEFAULT_LOCATION: LocationConfig = {
+  lat: -7.58,
+  lng: 110.29,
+  tz: 7,
+  label: 'Muntilan',
+};
+
+export const DEFAULT_WIDGETS: WidgetConfig[] = [
+  { id: 'fokus', label: 'Shift & Sholat', enabled: true },
+  { id: 'tugas', label: 'Tugas Prioritas', enabled: true },
+  { id: 'ai', label: 'Pengingat AI', enabled: true },
+  { id: 'progres', label: 'Progres Workout', enabled: true },
+];
+
+export const PRIORITY_LABELS: Record<1 | 2 | 3 | 4, string> = {
+  1: 'P1 Darurat',
+  2: 'P2 Tinggi',
+  3: 'P3 Sedang',
+  4: 'P4 Rendah',
+};
+
+export function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+export function dateKey(year: number, monthIndex: number, day: number): string {
+  return `${year}-${pad2(monthIndex + 1)}-${pad2(day)}`;
+}
+
+export function isoNowWithTz(tz: number): string {
+  return new Date(Date.now() + tz * 3600000).toISOString().slice(0, 10);
+}
+
+export function currentMinutesWithTz(tz: number): number {
+  const c = new Date(Date.now() + tz * 3600000);
+  return c.getUTCHours() * 60 + c.getUTCMinutes();
+}
+
+export function currentTimeHHMM(tz: number): string {
+  const mins = currentMinutesWithTz(tz);
+  return formatHHMM(mins);
+}
+
+export function formatHHMM(totalMinutes: number): string {
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  return `${pad2(Math.floor(normalized / 60))}:${pad2(normalized % 60)}`;
+}
+
+export function shiftDateDays(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function formatDateId(isoDate: string, includeYear = false): string {
+  if (!isoDate) return '';
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  return d.toLocaleDateString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(includeYear ? { year: 'numeric' } : {}),
+    timeZone: 'UTC',
+  });
+}
+
+export function calculatePrayers(loc: LocationConfig, ds?: string): Array<[string, number]> {
+  const now = ds ? new Date(`${ds}T00:00:00Z`) : new Date(Date.now() + loc.tz * 3600000);
+  const r = Math.PI / 180;
+  const n =
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12) / 86400000 -
+    10957.5 -
+    loc.lng / 360;
+  const g = (357.529 + 0.98560028 * n) * r;
+  const q = 280.459 + 0.98564736 * n;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r;
+  const e = (23.439 - 36e-8 * n) * r;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) / r / 15;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  let eq = q / 15 - ra;
+  eq -= 24 * Math.round(eq / 24);
+  const noon = 12 + loc.tz - loc.lng / 15 - eq;
+  const p = loc.lat * r;
+  const h = (angle: number) => {
+    const val = (Math.sin(angle * r) - Math.sin(p) * Math.sin(dec)) / (Math.cos(p) * Math.cos(dec));
+    const clamped = Math.max(-1, Math.min(1, val));
+    return Math.acos(clamped) / r / 15;
+  };
+  const asr = Math.atan(1 / (1 + Math.tan(Math.abs(p - dec)))) / r;
+
+  return (
+    [
+      ['Subuh', noon - h(-20), 2],
+      ['Terbit', noon - h(-0.833), -2],
+      ['Dzuhur', noon, 3],
+      ['Ashar', noon + h(asr), 2],
+      ['Maghrib', noon + h(-0.833), 2],
+      ['Isya', noon + h(-18), 2],
+    ] as Array<[string, number, number]>
+  ).map(([name, t, ihtiyat]) => [name, Math.ceil(t * 60) + ihtiyat]);
+}
+
+export function loadLocal<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveLocal<T>(key: string, value: T): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function uid(prefix = 'id'): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function tzOffsetString(tz: number): string {
+  const sign = tz >= 0 ? '+' : '-';
+  return `${sign}${pad2(Math.abs(tz))}:00`;
+}
+
+export function tzIanaName(tz: number): string {
+  if (tz === 8) return 'Asia/Makassar';
+  if (tz === 9) return 'Asia/Jayapura';
+  return 'Asia/Jakarta';
+}
