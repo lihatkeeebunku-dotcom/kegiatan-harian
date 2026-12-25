@@ -409,10 +409,25 @@ export default function App() {
     setAuthNotice(null);
     try {
       const result = await googleSignIn();
-      setUser(result.user);
-      setNeedsAuth(false);
-    } catch {
-      setAuthNotice('Proses masuk dibatalkan atau pop-up diblokir. Izinkan pop-up lalu coba lagi.');
+      if (result?.user) {
+        setUser(result.user);
+        setNeedsAuth(false);
+      }
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthNotice(
+          `Domain "${window.location.hostname}" belum terdaftar di Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthNotice('Proses masuk dibatalkan. Silakan ketuk Sign in with Google lagi.');
+      } else if (code === 'auth/popup-blocked') {
+        setAuthNotice('Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.');
+      } else {
+        setAuthNotice(
+          `Gagal masuk (${code || 'unknown'}). Pastikan domain "${window.location.hostname}" sudah diizinkan di Firebase Console.`
+        );
+      }
     } finally {
       setIsLoggingIn(false);
     }
