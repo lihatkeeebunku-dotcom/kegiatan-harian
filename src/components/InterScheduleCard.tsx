@@ -287,7 +287,7 @@ export function InterScheduleCard({ shifts, compact = false }: InterScheduleCard
 
       {/* Upcoming List */}
       {visibleRest.length > 0 && (
-        <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
           {visibleRest.map((m) => {
             const myShift = shifts[m.dateWib] || '';
             return (

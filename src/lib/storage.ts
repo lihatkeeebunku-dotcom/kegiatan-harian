@@ -49,6 +49,7 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'ai', label: 'Pengingat AI', enabled: true },
   { id: 'progres', label: 'Progres Workout', enabled: true },
   { id: 'inter', label: 'Jadwal Inter Milan', enabled: true },
+  { id: 'keuangan', label: 'Executive Finansial', enabled: true },
 ];
 
 export function normalizeWidgets(raw: unknown): WidgetConfig[] {

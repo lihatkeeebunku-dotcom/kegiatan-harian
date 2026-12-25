@@ -36,6 +36,7 @@ import {
   shiftDateDays,
 } from '../lib/storage';
 import { InterScheduleCard } from './InterScheduleCard';
+import { FinanceSummaryCard } from './FinanceSummaryCard';
 
 const SHIFT_GLASS_THEME: Record<
   ShiftCode,
@@ -225,6 +226,7 @@ export function HomeDashboard({
       ai: true,
       progres: true,
       inter: true,
+      keuangan: true,
     };
     widgets.forEach((w) => {
       map[w.id] = w.enabled;
@@ -233,7 +235,7 @@ export function HomeDashboard({
   }, [widgets]);
 
   const anyMainEnabled = enabledMap.fokus || enabledMap.tugas || enabledMap.ai || enabledMap.progres;
-  const anyEnabled = anyMainEnabled || enabledMap.inter;
+  const anyEnabled = anyMainEnabled || enabledMap.inter || enabledMap.keuangan;
 
   const shiftToday = shifts[selectedDate] || '';
   const partnersToday = shiftPartners[selectedDate] || [];
@@ -978,8 +980,17 @@ export function HomeDashboard({
             </div>
           )}
 
-          {/* Jadwal Inter Milan (WIB) */}
-          {enabledMap.inter && <InterScheduleCard shifts={shifts} compact={compactWidgets} />}
+          {/* Jadwal Inter Milan & Executive Finansial */}
+          {(enabledMap.inter || enabledMap.keuangan) && (
+            <div
+              className={`grid gap-5 ${
+                enabledMap.inter && enabledMap.keuangan ? 'lg:grid-cols-2' : 'grid-cols-1'
+              }`}
+            >
+              {enabledMap.keuangan && <FinanceSummaryCard compact={compactWidgets} />}
+              {enabledMap.inter && <InterScheduleCard shifts={shifts} compact={compactWidgets} />}
+            </div>
+          )}
         </>
       )}
     </div>
