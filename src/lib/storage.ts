@@ -29,6 +29,82 @@ export function shiftCrossesMidnight(start: string, end: string): boolean {
   return end <= start;
 }
 
+export function shiftDurationMinutes(range: { start: string; end: string }): number {
+  const [sh, sm] = range.start.split(':').map(Number);
+  const [eh, em] = range.end.split(':').map(Number);
+  if (!Number.isFinite(sh) || !Number.isFinite(sm) || !Number.isFinite(eh) || !Number.isFinite(em)) {
+    return 0;
+  }
+  const startMin = sh * 60 + sm;
+  let endMin = eh * 60 + em;
+  if (endMin <= startMin) endMin += 1440;
+  return endMin - startMin;
+}
+
+export function formatDurationHours(totalMinutes: number): string {
+  const clean = Math.max(0, Math.round(totalMinutes));
+  const h = Math.floor(clean / 60);
+  const m = clean % 60;
+  if (m === 0) return `${h} jam`;
+  return `${h} jam ${m} mnt`;
+}
+
+export interface MonthlyWorkRecap {
+  daysInMonth: number;
+  counts: Record<Exclude<ShiftCode, ''>, number>;
+  perShiftMinutes: { P: number; S: number; M: number };
+  minutesByShift: { P: number; S: number; M: number };
+  workDays: number;
+  filledDays: number;
+  totalMinutes: number;
+  avgHoursPerWeek: number;
+}
+
+export function computeMonthlyWorkRecap(
+  shifts: Record<string, ShiftCode>,
+  shiftHours: ShiftHoursMap,
+  monthKey: string
+): MonthlyWorkRecap {
+  const [yearStr, monthStr] = monthKey.split('-');
+  const year = Number(yearStr) || new Date().getFullYear();
+  const monthIdx = Math.max(0, (Number(monthStr) || 1) - 1);
+  const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+
+  const counts: Record<Exclude<ShiftCode, ''>, number> = { P: 0, S: 0, M: 0, L: 0 };
+  for (let d = 1; d <= daysInMonth; d++) {
+    const code = shifts[dateKey(year, monthIdx, d)];
+    if (code === 'P' || code === 'S' || code === 'M' || code === 'L') {
+      counts[code] += 1;
+    }
+  }
+
+  const perShiftMinutes = {
+    P: shiftDurationMinutes(shiftHours.P),
+    S: shiftDurationMinutes(shiftHours.S),
+    M: shiftDurationMinutes(shiftHours.M),
+  };
+  const minutesByShift = {
+    P: counts.P * perShiftMinutes.P,
+    S: counts.S * perShiftMinutes.S,
+    M: counts.M * perShiftMinutes.M,
+  };
+  const workDays = counts.P + counts.S + counts.M;
+  const filledDays = workDays + counts.L;
+  const totalMinutes = minutesByShift.P + minutesByShift.S + minutesByShift.M;
+  const avgHoursPerWeek = (totalMinutes / 60) / (daysInMonth / 7);
+
+  return {
+    daysInMonth,
+    counts,
+    perShiftMinutes,
+    minutesByShift,
+    workDays,
+    filledDays,
+    totalMinutes,
+    avgHoursPerWeek,
+  };
+}
+
 export const SHIFT_HOURS: Record<Exclude<ShiftCode, ''>, { start: string; end: string; nextDay?: boolean } | null> = {
   P: DEFAULT_SHIFT_HOURS.P,
   S: DEFAULT_SHIFT_HOURS.S,

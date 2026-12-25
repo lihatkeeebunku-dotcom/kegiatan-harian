@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, FolderUp, Link2, Trash2, Upload } from 'lucide-react';
-import type { DailyTask, ProgressPhoto, ShiftCode } from '../types';
-import { SHIFT_NAMES, shiftDateDays } from '../lib/storage';
+import type { DailyTask, ProgressPhoto, ShiftCode, ShiftHoursMap } from '../types';
+import {
+  computeMonthlyWorkRecap,
+  formatDurationHours,
+  SHIFT_NAMES,
+  shiftDateDays,
+} from '../lib/storage';
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
 
 const SHIFT_ORDER: Array<Exclude<ShiftCode, ''>> = ['P', 'S', 'M', 'L'];
@@ -34,6 +39,7 @@ function formatMonthLabel(monthKey: string): string {
 interface ProgressViewProps {
   todayIso: string;
   shifts: Record<string, ShiftCode>;
+  shiftHours: ShiftHoursMap;
   finance: FinanceExpensesState;
   doneMap: Record<string, boolean>;
   done7: number;
@@ -50,6 +56,7 @@ interface ProgressViewProps {
 export function ProgressView({
   todayIso,
   shifts,
+  shiftHours,
   finance,
   doneMap,
   done7,
@@ -118,6 +125,11 @@ export function ProgressView({
 
     return { totalShifts, totalMonthSpend, rows, maxAvg, topSpendShift };
   }, [shifts, finance.expenses, statsMonth]);
+
+  const workRecap = useMemo(
+    () => computeMonthlyWorkRecap(shifts, shiftHours, statsMonth),
+    [shifts, shiftHours, statsMonth]
+  );
 
   const safeA = Math.min(idxA, Math.max(0, photos.length - 1));
   const safeB = Math.min(idxB, Math.max(0, photos.length - 1));
@@ -289,6 +301,18 @@ export function ProgressView({
                 ) : null
               )}
           </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--bg)] px-4 py-2.5 text-xs">
+            <span className="font-bold text-[var(--ink)]">
+              Total jam kerja bulan ini:{' '}
+              <span className="font-mono text-[var(--accent)]">
+                {formatDurationHours(workRecap.totalMinutes)}
+              </span>
+            </span>
+            <span className="text-[var(--muted)] tabular-nums">
+              {workRecap.workDays} hari kerja · rata-rata{' '}
+              {workRecap.avgHoursPerWeek.toFixed(1).replace('.', ',')} jam/minggu
+            </span>
+          </div>
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {monthlyStats.rows.map((r) => (
               <div
@@ -304,6 +328,11 @@ export function ProgressView({
                 <b className="mt-1 block text-xl font-extrabold tabular-nums text-[var(--ink)]">
                   {r.count} <span className="text-xs font-medium text-[var(--muted)]">hari</span>
                 </b>
+                {r.code !== 'L' && (
+                  <p className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[var(--muted)]">
+                    {formatDurationHours(workRecap.minutesByShift[r.code])}
+                  </p>
+                )}
                 {finance.financeUser && finance.expenses !== null && (
                   <p className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-rose-600 dark:text-rose-300">
                     {r.avg > 0 ? `~${formatRupiahShort(r.avg)}/hari` : 'Belum ada data'}

@@ -1204,6 +1204,7 @@ export default function App() {
             <ProgressView
               todayIso={todayIso}
               shifts={shifts}
+              shiftHours={shiftHours}
               finance={financeExpenses}
               doneMap={workoutDoneMap}
               done7={workoutStats.done7}

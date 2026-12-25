@@ -1,18 +1,23 @@
 import { useMemo, useState } from 'react';
 import {
   Camera,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Plus,
   Users,
   X,
 } from 'lucide-react';
 import type { ShiftCode, ShiftHoursMap } from '../types';
 import {
+  computeMonthlyWorkRecap,
   dateKey,
   formatDateId,
+  formatDurationHours,
   loadLocal,
+  pad2,
   saveLocal,
   shiftCrossesMidnight,
   SHIFT_NAMES,
@@ -79,6 +84,11 @@ export function ShiftView({
   const [selectedDate, setSelectedDate] = useState(todayIso);
   const [partnerInput, setPartnerInput] = useState('');
   const [showHoursEditor, setShowHoursEditor] = useState(false);
+  const [copiedRecap, setCopiedRecap] = useState(false);
+  const [monthlyTargetHours, setMonthlyTargetHours] = useState<number>(() => {
+    const saved = Number(loadLocal<number>('jaga_monthly_work_target', 160));
+    return Number.isFinite(saved) && saved >= 0 ? saved : 160;
+  });
 
   // Photo scan state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -91,22 +101,50 @@ export function ShiftView({
 
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstDayOffset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
+  const viewMonthKey = `${viewYear}-${pad2(viewMonth + 1)}`;
   const monthLabel = new Date(viewYear, viewMonth, 1).toLocaleDateString('id-ID', {
     month: 'long',
     year: 'numeric',
   });
 
-  const shiftStats = useMemo(() => {
-    const counts = { P: 0, S: 0, M: 0, L: 0 };
-    for (let d = 1; d <= daysInMonth; d++) {
-      const k = dateKey(viewYear, viewMonth, d);
-      const code = shifts[k];
-      if (code === 'P' || code === 'S' || code === 'M' || code === 'L') {
-        counts[code]++;
-      }
+  const monthlyRecap = useMemo(
+    () => computeMonthlyWorkRecap(shifts, shiftHours, viewMonthKey),
+    [shifts, shiftHours, viewMonthKey]
+  );
+  const shiftStats = monthlyRecap.counts;
+
+  const updateTargetHours = (value: number) => {
+    const clean = Number.isFinite(value) && value > 0 ? Math.min(400, Math.round(value)) : 0;
+    setMonthlyTargetHours(clean);
+    saveLocal('jaga_monthly_work_target', clean);
+  };
+
+  const handleCopyRecap = async () => {
+    const targetMinutes = monthlyTargetHours * 60;
+    const diffMin = monthlyRecap.totalMinutes - targetMinutes;
+    const targetLine =
+      monthlyTargetHours > 0
+        ? diffMin >= 0
+          ? `Target: ${monthlyTargetHours} jam (lebih ${formatDurationHours(diffMin)})`
+          : `Target: ${monthlyTargetHours} jam (kurang ${formatDurationHours(-diffMin)})`
+        : '';
+    const lines = [
+      `Rekap Jam Kerja · ${monthLabel}`,
+      `Total: ${formatDurationHours(monthlyRecap.totalMinutes)} (${monthlyRecap.workDays} hari kerja, ${monthlyRecap.counts.L} libur)`,
+      `- Pagi (${shiftHours.P.start}–${shiftHours.P.end}): ${monthlyRecap.counts.P}x = ${formatDurationHours(monthlyRecap.minutesByShift.P)}`,
+      `- Siang (${shiftHours.S.start}–${shiftHours.S.end}): ${monthlyRecap.counts.S}x = ${formatDurationHours(monthlyRecap.minutesByShift.S)}`,
+      `- Malam (${shiftHours.M.start}–${shiftHours.M.end}): ${monthlyRecap.counts.M}x = ${formatDurationHours(monthlyRecap.minutesByShift.M)}`,
+      `Rata-rata: ${monthlyRecap.avgHoursPerWeek.toFixed(1).replace('.', ',')} jam/minggu`,
+      ...(targetLine ? [targetLine] : []),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedRecap(true);
+      window.setTimeout(() => setCopiedRecap(false), 2200);
+    } catch {
+      // Ignore clipboard permission errors
     }
-    return counts;
-  }, [shifts, viewYear, viewMonth, daysInMonth]);
+  };
 
   const moveMonth = (delta: number) => {
     const d = new Date(viewYear, viewMonth + delta, 1);
@@ -596,6 +634,142 @@ export function ShiftView({
           )}
         </section>
       </div>
+
+      {/* Rekap Jam Kerja Bulanan */}
+      <section
+        aria-label="Rekap Jam Kerja Bulanan"
+        className="rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[var(--ink)]">
+              Rekap Jam Kerja · <span className="capitalize">{monthLabel}</span>
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">
+              Dihitung otomatis dari jadwal shift bulan ini dan pengaturan jam shift kustom Anda.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyRecap}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-soft)] whitespace-nowrap"
+          >
+            {copiedRecap ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Tersalin</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" />
+                <span>Salin Rekap</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-12">
+          {/* Total hero card */}
+          <div className="flex flex-col justify-between rounded-2xl bg-gradient-to-br from-[var(--accent)] to-indigo-600 p-4 text-white lg:col-span-5">
+            <div>
+              <p className="text-[11px] font-semibold text-white/85">
+                Total jam kerja · {monthlyRecap.workDays} hari dinas
+              </p>
+              <p className="mt-1 font-mono text-3xl font-extrabold tracking-tight tabular-nums">
+                {formatDurationHours(monthlyRecap.totalMinutes)}
+              </p>
+              <p className="mt-1 text-xs text-white/85 tabular-nums">
+                Rata-rata {monthlyRecap.avgHoursPerWeek.toFixed(1).replace('.', ',')} jam/minggu ·{' '}
+                {monthlyRecap.counts.L} hari libur
+              </p>
+            </div>
+
+            {monthlyTargetHours > 0 && (() => {
+              const targetMin = monthlyTargetHours * 60;
+              const diffMin = monthlyRecap.totalMinutes - targetMin;
+              const pct = Math.min(100, Math.round((monthlyRecap.totalMinutes / targetMin) * 100));
+              return (
+                <div className="mt-4 border-t border-white/20 pt-3">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                    <span>
+                      {diffMin >= 0
+                        ? `Lebih +${formatDurationHours(diffMin)} dari target`
+                        : `Kurang ${formatDurationHours(-diffMin)} ke target`}
+                    </span>
+                    <span className="font-mono tabular-nums">{pct}%</span>
+                  </div>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/25">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        diffMin >= 0 ? 'bg-emerald-300' : 'bg-white'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Per-shift hours breakdown */}
+          <div className="flex flex-col justify-between gap-3 lg:col-span-7">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {(['P', 'S', 'M'] as const).map((code) => (
+                <div
+                  key={code}
+                  className="rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3"
+                >
+                  <span
+                    className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold ${SHIFT_CELL_CLASS[code]}`}
+                  >
+                    {SHIFT_NAMES[code]} ({code})
+                  </span>
+                  <p className="mt-2 font-mono text-lg font-extrabold tabular-nums text-[var(--ink)]">
+                    {formatDurationHours(monthlyRecap.minutesByShift[code])}
+                  </p>
+                  <p className="text-[11px] text-[var(--muted)] tabular-nums">
+                    {monthlyRecap.counts[code]}x · {formatDurationHours(monthlyRecap.perShiftMinutes[code])}
+                  </p>
+                </div>
+              ))}
+              <div className="rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3">
+                <span
+                  className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold ${SHIFT_CELL_CLASS.L}`}
+                >
+                  {SHIFT_NAMES.L} (L)
+                </span>
+                <p className="mt-2 font-mono text-lg font-extrabold tabular-nums text-[var(--ink)]">
+                  {monthlyRecap.counts.L} hari
+                </p>
+                <p className="text-[11px] text-[var(--muted)] tabular-nums">
+                  {Math.max(0, monthlyRecap.daysInMonth - monthlyRecap.filledDays)} belum diisi
+                </p>
+              </div>
+            </div>
+
+            {/* Monthly target presets */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--bg)] px-3.5 py-2.5 text-xs">
+              <span className="font-semibold text-[var(--muted)]">Target jam/bulan:</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[160, 173, 180, 0].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => updateTargetHours(preset)}
+                    className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                      monthlyTargetHours === preset
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                        : 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--surface-soft)]'
+                    }`}
+                  >
+                    {preset === 0 ? 'Nonaktif' : `${preset} jam`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

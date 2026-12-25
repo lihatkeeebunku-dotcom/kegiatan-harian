@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ExternalLink,
   Eye,
@@ -90,6 +92,54 @@ export function FinanceSummaryCard({
   });
   const [urlDraft, setUrlDraft] = useState<string>(() => financeAppUrl);
   const [settingsNote, setSettingsNote] = useState('');
+  const [dragOffset, setDragOffset] = useState(0);
+  const swipeStartRef = useRef<{ x: number; y: number; locked: 'x' | 'y' | null } | null>(null);
+
+  const shiftDay = (delta: number) => {
+    onSelectDate?.(shiftDateDays(selectedDate, delta));
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!onSelectDate || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    swipeStartRef.current = { x: t.clientX, y: t.clientY, locked: null };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    if (!start || !onSelectDate || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - start.x;
+    const dy = e.touches[0].clientY - start.y;
+
+    if (!start.locked) {
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+        start.locked = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      }
+    }
+    if (start.locked === 'x') {
+      const clamped = Math.max(-42, Math.min(42, dx * 0.45));
+      setDragOffset(clamped);
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    setDragOffset(0);
+    if (!start || !onSelectDate || start.locked !== 'x') return;
+    const changed = e.changedTouches[0];
+    if (!changed) return;
+    const dx = changed.clientX - start.x;
+    const dy = changed.clientY - start.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      shiftDay(dx < 0 ? 1 : -1);
+    }
+  };
+
+  const handleTouchCancel = () => {
+    swipeStartRef.current = null;
+    setDragOffset(0);
+  };
 
   const togglePrivacy = () => {
     setHideNumbers((prev) => {
@@ -204,7 +254,31 @@ export function FinanceSummaryCard({
             <h2 className="text-base font-extrabold tracking-tight text-[var(--ink)]">
               Pengeluaran Harian
             </h2>
-            <p className="text-xs font-medium text-[var(--muted)]">{formatDateId(selectedDate)}</p>
+            {onSelectDate ? (
+              <div className="mt-0.5 flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => shiftDay(-1)}
+                  aria-label="Hari sebelumnya"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/60 text-[var(--muted)] hover:bg-white hover:text-[var(--ink)] dark:bg-white/10 dark:hover:bg-white/20 active:scale-90"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-[82px] text-center text-xs font-semibold text-[var(--muted)]">
+                  {formatDateId(selectedDate)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => shiftDay(1)}
+                  aria-label="Hari berikutnya"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/60 text-[var(--muted)] hover:bg-white hover:text-[var(--ink)] dark:bg-white/10 dark:hover:bg-white/20 active:scale-90"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs font-medium text-[var(--muted)]">{formatDateId(selectedDate)}</p>
+            )}
           </div>
         </div>
 
@@ -390,9 +464,19 @@ export function FinanceSummaryCard({
         <p className="mt-4 text-xs text-[var(--muted)]">Memuat pengeluaran harian...</p>
       )}
 
-      {/* Daily Expense View */}
+      {/* Daily Expense View (swipe left/right to shift day) */}
       {financeUser && expenses !== null && (
-        <div className="mt-4 space-y-4">
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchCancel}
+          style={{
+            transform: dragOffset !== 0 ? `translateX(${dragOffset}px)` : undefined,
+            transition: dragOffset === 0 ? 'transform 180ms ease-out' : 'none',
+          }}
+          className="mt-4 space-y-4 touch-pan-y select-none"
+        >
           {/* Today's total + Daily Limit Meter */}
           <div className={`rounded-[22px] p-4 text-white transition-all ${heroGradient}`}>
             <div className="flex flex-wrap items-end justify-between gap-2">
@@ -487,7 +571,7 @@ export function FinanceSummaryCard({
             </div>
             {onSelectDate && (
               <p className="mt-1.5 text-center text-[10px] text-[var(--muted)]">
-                Ketuk batang hari untuk melihat rincian tanggal tersebut
+                Geser kiri/kanan atau ketuk batang hari untuk pindah tanggal
               </p>
             )}
           </div>
