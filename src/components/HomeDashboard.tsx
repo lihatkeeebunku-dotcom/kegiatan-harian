@@ -987,7 +987,9 @@ export function HomeDashboard({
                 enabledMap.inter && enabledMap.keuangan ? 'lg:grid-cols-2' : 'grid-cols-1'
               }`}
             >
-              {enabledMap.keuangan && <FinanceSummaryCard compact={compactWidgets} />}
+              {enabledMap.keuangan && (
+                <FinanceSummaryCard selectedDate={selectedDate} compact={compactWidgets} />
+              )}
               {enabledMap.inter && <InterScheduleCard shifts={shifts} compact={compactWidgets} />}
             </div>
           )}

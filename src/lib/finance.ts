@@ -52,29 +52,54 @@ function getFinanceDb(): Firestore {
   return cachedDb;
 }
 
-export interface FinanceMonthSummary {
-  key: string;
-  label: string;
-  shortLabel: string;
-  order: number;
-  netWorth: number;
-  inflow: number;
-  outflow: number;
-  margin: number;
-  balances: Record<string, number>;
+export interface FinanceExpenseTx {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  tag: string;
+  amount: number;
 }
 
-export interface FinanceSnapshot {
-  months: FinanceMonthSummary[];
-  accountNames: Record<string, string>;
-}
-
-export const DEFAULT_ACCOUNT_LABELS: Record<string, string> = {
-  sleman: 'Bank Sleman',
-  bpd: 'BPD',
-  mandiri: 'Mandiri',
-  dompet: 'Dompet',
+const MONTH_SHORT_TO_NUM: Record<string, string> = {
+  jan: '01',
+  feb: '02',
+  mar: '03',
+  apr: '04',
+  mei: '05',
+  may: '05',
+  jun: '06',
+  jul: '07',
+  ags: '08',
+  agu: '08',
+  aug: '08',
+  sep: '09',
+  okt: '10',
+  oct: '10',
+  nov: '11',
+  des: '12',
+  dec: '12',
 };
+
+function isInternalTransfer(title: string, tag: string): boolean {
+  const tagLower = tag.trim().toLowerCase();
+  const titleLower = title.trim().toLowerCase();
+  if (tagLower === 'transfer internal') return true;
+  if (titleLower.startsWith('transfer dana:') && titleLower.includes('→')) return true;
+  return false;
+}
+
+function resolveTxDate(rawDate: string, meta: string, monthKey: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return rawDate;
+  const match = /^(\d{1,2})\s+([A-Za-z]{3})/.exec(meta.trim());
+  if (match) {
+    const day = match[1].padStart(2, '0');
+    const monthNum = MONTH_SHORT_TO_NUM[match[2].toLowerCase()];
+    const yearMatch = /\d{4}/.exec(monthKey);
+    const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
+    if (monthNum) return `${year}-${monthNum}-${day}`;
+  }
+  return '';
+}
 
 export function subscribeFinanceAuth(cb: (user: User | null) => void): Unsubscribe {
   return onAuthStateChanged(getFinanceAuth(), cb);
@@ -92,88 +117,55 @@ export async function disconnectFinanceAccount(): Promise<void> {
 }
 
 /**
- * Subscribe read-only to Executive Finansial months and custom account labels
- * for the authenticated user on project versatile-camp-nc43l.
+ * Subscribe read-only to daily expense transactions (excludes income & internal transfers)
+ * from the Executive Finansial Firestore project (versatile-camp-nc43l).
  */
-export function subscribeFinanceSummary(
+export function subscribeDailyExpenses(
   uid: string,
-  onData: (snapshot: FinanceSnapshot) => void,
+  onData: (expenses: FinanceExpenseTx[]) => void,
   onError: (message: string) => void
 ): Unsubscribe {
   const db = getFinanceDb();
-  let latestMonths: FinanceMonthSummary[] = [];
-  let latestAccounts: Record<string, string> = { ...DEFAULT_ACCOUNT_LABELS };
-
-  const emit = () => {
-    onData({ months: latestMonths, accountNames: latestAccounts });
-  };
-
-  const monthsQuery = query(
-    collection(db, 'users', uid, 'months'),
-    where('ownerId', '==', uid)
-  );
-  const accountsQuery = query(
-    collection(db, 'users', uid, 'accounts'),
+  const txQuery = query(
+    collection(db, 'users', uid, 'transactions'),
     where('ownerId', '==', uid)
   );
 
-  const unsubMonths = onSnapshot(
-    monthsQuery,
+  return onSnapshot(
+    txQuery,
     (snap) => {
-      const list: FinanceMonthSummary[] = snap.docs.map((d) => {
+      const list: FinanceExpenseTx[] = [];
+      snap.docs.forEach((d) => {
         const raw = d.data() as Record<string, unknown>;
-        const rawBalances = (raw.balances && typeof raw.balances === 'object'
-          ? raw.balances
-          : {}) as Record<string, unknown>;
-        const balances: Record<string, number> = {};
-        for (const [k, v] of Object.entries(rawBalances)) {
-          const n = Number(v);
-          if (Number.isFinite(n)) balances[k] = n;
-        }
-        return {
-          key: String(raw.key || d.id),
-          label: String(raw.label || d.id),
-          shortLabel: String(raw.shortLabel || raw.label || d.id),
-          order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : 0,
-          netWorth: Number(raw.netWorth) || 0,
-          inflow: Number(raw.inflow) || 0,
-          outflow: Number(raw.outflow) || 0,
-          margin: Number(raw.margin) || 0,
-          balances,
-        };
+        if (raw.isIncome === true) return;
+        const title = String(raw.title || '').trim();
+        const tag = String(raw.tag || '').trim();
+        if (isInternalTransfer(title, tag)) return;
+        const amount = Math.abs(Number(raw.amt) || 0);
+        if (amount <= 0) return;
+        const date = resolveTxDate(
+          String(raw.date || ''),
+          String(raw.meta || ''),
+          String(raw.monthKey || '')
+        );
+        if (!date) return;
+        list.push({
+          id: d.id,
+          date,
+          title: title || 'Pengeluaran',
+          tag: tag || 'Lainnya',
+          amount,
+        });
       });
-      list.sort((a, b) => a.order - b.order || a.key.localeCompare(b.key));
-      latestMonths = list;
-      emit();
+      list.sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
+      onData(list);
     },
     (err) => {
       onError(
         err.message.includes('permission')
-          ? 'Akses data keuangan ditolak. Pastikan akun Google yang terhubung sama dengan aplikasi Executive Finansial.'
-          : 'Gagal memuat ringkasan keuangan dari cloud.'
+          ? 'Akses data pengeluaran ditolak. Pastikan akun Google yang terhubung sama dengan aplikasi Executive Finansial.'
+          : 'Gagal memuat pengeluaran harian dari cloud.'
       );
     }
   );
-
-  const unsubAccounts = onSnapshot(
-    accountsQuery,
-    (snap) => {
-      const next: Record<string, string> = { ...DEFAULT_ACCOUNT_LABELS };
-      snap.docs.forEach((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        const name = String(raw.name || '').trim();
-        if (name) next[d.id] = name;
-      });
-      latestAccounts = next;
-      emit();
-    },
-    () => {
-      // Optional custom account labels; ignore errors silently if empty/restricted
-    }
-  );
-
-  return () => {
-    unsubMonths();
-    unsubAccounts();
-  };
 }
