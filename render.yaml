@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: jaga-harian
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --include=dev --legacy-peer-deps --no-audit --no-fund && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24.0.0
+      - key: GEMINI_API_KEY
+        sync: false
