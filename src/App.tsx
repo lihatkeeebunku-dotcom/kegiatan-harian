@@ -39,6 +39,7 @@ import {
   DEFAULT_PRAYER_ALERTS,
   DEFAULT_SHIFT_HOURS,
   DEFAULT_WIDGETS,
+  normalizeWidgets,
   formatHHMM,
   isoNowWithTz,
   loadLocal,
@@ -143,13 +144,9 @@ export default function App() {
     loadLocal('ceks', {})
   );
   const [photos, setPhotos] = useState<ProgressPhoto[]>(() => loadLocal('foto', []));
-  const [widgets, setWidgets] = useState<WidgetConfig[]>(() => {
-    const saved = loadLocal<WidgetConfig[] | null>('jaga_widgets', null);
-    const cleaned = Array.isArray(saved)
-      ? saved.filter((w) => w.id === 'fokus' || w.id === 'tugas' || w.id === 'ai' || w.id === 'progres')
-      : [];
-    return cleaned.length > 0 ? cleaned : DEFAULT_WIDGETS;
-  });
+  const [widgets, setWidgets] = useState<WidgetConfig[]>(() =>
+    normalizeWidgets(loadLocal<WidgetConfig[] | null>('jaga_widgets', null))
+  );
   const [compactWidgets, setCompactWidgets] = useState<boolean>(() =>
     loadLocal('jaga_widgets_compact', false)
   );
@@ -323,10 +320,7 @@ export default function App() {
             saveLocal('done', data.workoutDoneMap);
           }
           if (Array.isArray(data.widgets) && data.widgets.length > 0) {
-            const cleaned = data.widgets.filter(
-              (w) => w.id === 'fokus' || w.id === 'tugas' || w.id === 'ai' || w.id === 'progres'
-            );
-            const nextWidgets = cleaned.length > 0 ? cleaned : DEFAULT_WIDGETS;
+            const nextWidgets = normalizeWidgets(data.widgets);
             setWidgets(nextWidgets);
             saveLocal('jaga_widgets', nextWidgets);
           }
@@ -884,7 +878,7 @@ export default function App() {
       saveLocal('foto', next);
     }
     if (Array.isArray(data.widgets)) {
-      const next = data.widgets as WidgetConfig[];
+      const next = normalizeWidgets(data.widgets);
       setWidgets(next);
       saveLocal('jaga_widgets', next);
       statePatch.widgets = next;

@@ -48,7 +48,19 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'tugas', label: 'Tugas Prioritas', enabled: true },
   { id: 'ai', label: 'Pengingat AI', enabled: true },
   { id: 'progres', label: 'Progres Workout', enabled: true },
+  { id: 'inter', label: 'Jadwal Inter Milan', enabled: true },
 ];
+
+export function normalizeWidgets(raw: unknown): WidgetConfig[] {
+  const validIds = new Set(DEFAULT_WIDGETS.map((w) => w.id));
+  const saved = Array.isArray(raw)
+    ? (raw as WidgetConfig[]).filter((w) => w && validIds.has(w.id))
+    : [];
+  if (saved.length === 0) return DEFAULT_WIDGETS.map((w) => ({ ...w }));
+  const present = new Set(saved.map((w) => w.id));
+  const missing = DEFAULT_WIDGETS.filter((w) => !present.has(w.id)).map((w) => ({ ...w }));
+  return [...saved, ...missing];
+}
 
 export const PRIORITY_LABELS: Record<1 | 2 | 3 | 4, string> = {
   1: 'P1 Darurat',

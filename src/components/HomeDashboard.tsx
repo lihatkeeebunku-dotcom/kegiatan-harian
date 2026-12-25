@@ -224,6 +224,7 @@ export function HomeDashboard({
       tugas: true,
       ai: true,
       progres: true,
+      inter: true,
     };
     widgets.forEach((w) => {
       map[w.id] = w.enabled;
@@ -231,7 +232,8 @@ export function HomeDashboard({
     return map;
   }, [widgets]);
 
-  const anyEnabled = Object.values(enabledMap).some(Boolean);
+  const anyMainEnabled = enabledMap.fokus || enabledMap.tugas || enabledMap.ai || enabledMap.progres;
+  const anyEnabled = anyMainEnabled || enabledMap.inter;
 
   const shiftToday = shifts[selectedDate] || '';
   const partnersToday = shiftPartners[selectedDate] || [];
@@ -952,30 +954,34 @@ export function HomeDashboard({
           </button>
         </div>
       ) : (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3 lg:items-stretch">
-          {/* Column 1: Shift + Pengingat AI */}
-          {(enabledMap.fokus || enabledMap.ai) && (
-            <div className="flex flex-col gap-5">
-              {enabledMap.fokus && shiftCard}
-              {enabledMap.ai && aiCard}
+        <>
+          {anyMainEnabled && (
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3 lg:items-stretch">
+              {/* Column 1: Shift + Pengingat AI */}
+              {(enabledMap.fokus || enabledMap.ai) && (
+                <div className="flex flex-col gap-5">
+                  {enabledMap.fokus && shiftCard}
+                  {enabledMap.ai && aiCard}
+                </div>
+              )}
+
+              {/* Column 2: Centerpiece Jadwal Sholat Arc */}
+              {enabledMap.fokus && <div className="flex flex-col">{prayerCard}</div>}
+
+              {/* Column 3: Tugas Fokus + Workout Streak */}
+              {(enabledMap.tugas || enabledMap.progres) && (
+                <div className="flex flex-col gap-5 md:col-span-2 md:grid md:grid-cols-2 lg:col-span-1 lg:flex lg:flex-col">
+                  {enabledMap.tugas && tasksCard}
+                  {enabledMap.progres && workoutCard}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Column 2: Centerpiece Jadwal Sholat Arc */}
-          {enabledMap.fokus && <div className="flex flex-col">{prayerCard}</div>}
-
-          {/* Column 3: Tugas Fokus + Workout Streak */}
-          {(enabledMap.tugas || enabledMap.progres) && (
-            <div className="flex flex-col gap-5 md:col-span-2 md:grid md:grid-cols-2 lg:col-span-1 lg:flex lg:flex-col">
-              {enabledMap.tugas && tasksCard}
-              {enabledMap.progres && workoutCard}
-            </div>
-          )}
-        </div>
+          {/* Jadwal Inter Milan (WIB) */}
+          {enabledMap.inter && <InterScheduleCard shifts={shifts} compact={compactWidgets} />}
+        </>
       )}
-
-      {/* Jadwal Inter Milan (WIB) */}
-      <InterScheduleCard shifts={shifts} compact={compactWidgets} />
     </div>
   );
 }
