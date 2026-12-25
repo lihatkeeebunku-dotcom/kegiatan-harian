@@ -35,6 +35,7 @@ import {
   SHIFT_NAMES,
   shiftDateDays,
 } from '../lib/storage';
+import { InterScheduleCard } from './InterScheduleCard';
 
 const SHIFT_GLASS_THEME: Record<
   ShiftCode,
@@ -972,6 +973,9 @@ export function HomeDashboard({
           )}
         </div>
       )}
+
+      {/* Jadwal Inter Milan (WIB) */}
+      <InterScheduleCard shifts={shifts} compact={compactWidgets} />
     </div>
   );
 }
