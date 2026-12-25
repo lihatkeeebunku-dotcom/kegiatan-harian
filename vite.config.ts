@@ -6,7 +6,11 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const rawBase = process.env.VITE_BASE || '/';
+  const appBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+
   return {
+    base: appBase,
     plugins: [
       react(),
       tailwindcss(),
@@ -14,31 +18,31 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png'],
         manifest: {
-          id: '/',
+          id: appBase,
           name: 'Jaga Harian',
           short_name: 'JagaHarian',
           description:
             'Aplikasi kegiatan harian dengan pengingat otomatis AI, shift kerja dan partner jaga, jadwal sholat, dan pelatih workout AI.',
-          theme_color: '#4347C7',
-          background_color: '#F4F6FB',
+          theme_color: '#5559E0',
+          background_color: '#F3F6FC',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          start_url: appBase,
+          scope: appBase,
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${appBase}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${appBase}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${appBase}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -48,20 +52,20 @@ export default defineConfig(() => {
             {
               name: 'Tugas Hari Ini',
               short_name: 'Tugas',
-              url: '/?tab=tugas',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+              url: `${appBase}?tab=tugas`,
+              icons: [{ src: `${appBase}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'Jadwal Shift',
               short_name: 'Shift',
-              url: '/?tab=shift',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+              url: `${appBase}?tab=shift`,
+              icons: [{ src: `${appBase}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
             },
             {
               name: 'Workout AI',
               short_name: 'Workout',
-              url: '/?tab=workout',
-              icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+              url: `${appBase}?tab=workout`,
+              icons: [{ src: `${appBase}pwa-192x192.png`, sizes: '192x192', type: 'image/png' }],
             },
           ],
         },

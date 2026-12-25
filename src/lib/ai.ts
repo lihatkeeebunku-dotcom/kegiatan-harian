@@ -17,6 +17,11 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 404 || res.status === 405) {
+      throw new Error(
+        'Fitur AI membutuhkan server backend dan belum aktif di hosting statis seperti GitHub Pages.'
+      );
+    }
     throw new Error(data?.error || 'Permintaan AI gagal. Silakan coba lagi.');
   }
   return data as T;
