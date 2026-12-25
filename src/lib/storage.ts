@@ -50,12 +50,18 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'progres', label: 'Progres Workout', enabled: true },
   { id: 'inter', label: 'Jadwal Inter Milan', enabled: true },
   { id: 'keuangan', label: 'Pengeluaran Harian', enabled: true },
+  { id: 'hidrasi', label: 'Hidrasi & Tidur', enabled: true },
 ];
 
 export function normalizeWidgets(raw: unknown): WidgetConfig[] {
-  const validIds = new Set(DEFAULT_WIDGETS.map((w) => w.id));
+  const defaultById = new Map(DEFAULT_WIDGETS.map((w) => [w.id, w]));
   const saved = Array.isArray(raw)
-    ? (raw as WidgetConfig[]).filter((w) => w && validIds.has(w.id))
+    ? (raw as WidgetConfig[])
+        .filter((w) => w && defaultById.has(w.id))
+        .map((w) => ({
+          ...w,
+          label: defaultById.get(w.id)!.label,
+        }))
     : [];
   if (saved.length === 0) return DEFAULT_WIDGETS.map((w) => ({ ...w }));
   const present = new Set(saved.map((w) => w.id));

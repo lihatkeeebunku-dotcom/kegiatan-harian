@@ -72,6 +72,7 @@ import { WorkoutView } from './components/WorkoutView';
 import { ProgressView } from './components/ProgressView';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import { useFinanceExpenses } from './hooks/useFinanceExpenses';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; shortLabel: string; icon: typeof Home }> = [
   { id: 'hari', label: 'Ringkasan', shortLabel: 'Beranda', icon: Home },
@@ -154,6 +155,7 @@ export default function App() {
   // UI state
   const todayIso = isoNowWithTz(loc.tz);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
+  const financeExpenses = useFinanceExpenses();
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toasts, setToasts] = useState<InAppToast[]>([]);
@@ -1073,6 +1075,8 @@ export default function App() {
               userName={user?.displayName || ''}
               tasks={tasks}
               onToggleTask={handleToggleTask}
+              onAddTask={handleAddTask}
+              finance={financeExpenses}
               workoutDoneToday={Boolean(workoutDoneMap[selectedDate])}
               workoutDoneMap={workoutDoneMap}
               onToggleWorkoutDone={(checked) => {
@@ -1199,6 +1203,8 @@ export default function App() {
           {activeTab === 'progres' && (
             <ProgressView
               todayIso={todayIso}
+              shifts={shifts}
+              finance={financeExpenses}
               doneMap={workoutDoneMap}
               done7={workoutStats.done7}
               done30={workoutStats.done30}

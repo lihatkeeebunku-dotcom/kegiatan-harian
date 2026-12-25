@@ -37,6 +37,8 @@ import {
 } from '../lib/storage';
 import { InterScheduleCard } from './InterScheduleCard';
 import { FinanceSummaryCard } from './FinanceSummaryCard';
+import { WellnessCard } from './WellnessCard';
+import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
 
 const SHIFT_GLASS_THEME: Record<
   ShiftCode,
@@ -164,6 +166,8 @@ interface HomeDashboardProps {
   userName?: string;
   tasks: DailyTask[];
   onToggleTask: (id: string) => void;
+  onAddTask: (task: DailyTask) => void;
+  finance: FinanceExpensesState;
   workoutDoneToday: boolean;
   workoutDoneMap?: Record<string, boolean>;
   onToggleWorkoutDone: (checked: boolean) => void;
@@ -195,6 +199,8 @@ export function HomeDashboard({
   userName = '',
   tasks,
   onToggleTask,
+  onAddTask,
+  finance,
   workoutDoneToday,
   workoutDoneMap = {},
   onToggleWorkoutDone,
@@ -227,6 +233,7 @@ export function HomeDashboard({
       progres: true,
       inter: true,
       keuangan: true,
+      hidrasi: true,
     };
     widgets.forEach((w) => {
       map[w.id] = w.enabled;
@@ -235,7 +242,7 @@ export function HomeDashboard({
   }, [widgets]);
 
   const anyMainEnabled = enabledMap.fokus || enabledMap.tugas || enabledMap.ai || enabledMap.progres;
-  const anyEnabled = anyMainEnabled || enabledMap.inter || enabledMap.keuangan;
+  const anyEnabled = anyMainEnabled || enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi;
 
   const shiftToday = shifts[selectedDate] || '';
   const partnersToday = shiftPartners[selectedDate] || [];
@@ -980,17 +987,44 @@ export function HomeDashboard({
             </div>
           )}
 
-          {/* Jadwal Inter Milan & Executive Finansial */}
-          {(enabledMap.inter || enabledMap.keuangan) && (
-            <div
-              className={`grid gap-5 ${
-                enabledMap.inter && enabledMap.keuangan ? 'lg:grid-cols-2' : 'grid-cols-1'
-              }`}
-            >
+          {/* Pengeluaran Harian, Hidrasi & Tidur, dan Jadwal Inter Milan */}
+          {(enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi) && (
+            <div className="grid gap-5 lg:grid-cols-2">
               {enabledMap.keuangan && (
-                <FinanceSummaryCard selectedDate={selectedDate} compact={compactWidgets} />
+                <FinanceSummaryCard
+                  selectedDate={selectedDate}
+                  onSelectDate={onChangeDate}
+                  finance={finance}
+                  compact={compactWidgets}
+                />
               )}
-              {enabledMap.inter && <InterScheduleCard shifts={shifts} compact={compactWidgets} />}
+              {enabledMap.hidrasi && (
+                <WellnessCard
+                  selectedDate={selectedDate}
+                  shifts={shifts}
+                  shiftHours={shiftHours}
+                  tasks={tasks}
+                  onAddTask={onAddTask}
+                />
+              )}
+              {enabledMap.inter && (
+                <div
+                  className={
+                    enabledMap.keuangan && enabledMap.hidrasi
+                      ? 'lg:col-span-2'
+                      : !enabledMap.keuangan && !enabledMap.hidrasi
+                        ? 'lg:col-span-2'
+                        : ''
+                  }
+                >
+                  <InterScheduleCard
+                    shifts={shifts}
+                    tasks={tasks}
+                    onAddTask={onAddTask}
+                    compact={compactWidgets}
+                  />
+                </div>
+              )}
             </div>
           )}
         </>

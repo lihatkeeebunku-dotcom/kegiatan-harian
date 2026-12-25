@@ -1,7 +1,17 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronUp, Clock, MapPin, Shield } from 'lucide-react';
-import type { ShiftCode } from '../types';
-import { SHIFT_NAMES } from '../lib/storage';
+import {
+  AlertTriangle,
+  Bell,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  MapPin,
+  Shield,
+} from 'lucide-react';
+import type { DailyTask, ShiftCode } from '../types';
+import { SHIFT_NAMES, shiftDateDays, uid } from '../lib/storage';
 
 interface InterFixture {
   id: string;
@@ -164,6 +174,39 @@ function formatMatchCountdown(targetMs: number, nowMs: number): string {
   return `${mins} menit lagi`;
 }
 
+function shiftKickoffMinutes(dateWib: string, timeWib: string, deltaMinutes: number): { date: string; time: string } {
+  const [hh, mm] = timeWib.split(':').map(Number);
+  const total = (hh || 0) * 60 + (mm || 0) + deltaMinutes;
+  if (total < 0) {
+    const wrapped = total + 1440;
+    return {
+      date: shiftDateDays(dateWib, -1),
+      time: `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`,
+    };
+  }
+  const wrapped = total % 1440;
+  return {
+    date: total >= 1440 ? shiftDateDays(dateWib, 1) : dateWib,
+    time: `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`,
+  };
+}
+
+function getShiftClashNote(f: InterFixture, shifts: Record<string, ShiftCode>): string {
+  if (!f.timeWib) return '';
+  const [hh] = f.timeWib.split(':').map(Number);
+  const sameDayShift = shifts[f.dateWib] || '';
+  const prevDayShift = shifts[shiftDateDays(f.dateWib, -1)] || '';
+  const nextDayShift = shifts[shiftDateDays(f.dateWib, 1)] || '';
+
+  if (hh < 7 && prevDayShift === 'M') return 'Bentrok shift Malam';
+  if (hh >= 21 && sameDayShift === 'M') return 'Bentrok shift Malam';
+  if (hh >= 14 && hh < 21 && sameDayShift === 'S') return 'Bentrok shift Siang';
+  if (hh >= 7 && hh < 14 && sameDayShift === 'P') return 'Bentrok shift Pagi';
+  if (hh < 5 && sameDayShift === 'P') return 'Paginya ada shift Pagi!';
+  if (hh >= 23 && nextDayShift === 'P') return 'Besok pagi ada shift Pagi!';
+  return '';
+}
+
 function getShiftTagStyle(code: ShiftCode): string {
   switch (code) {
     case 'P':
@@ -181,10 +224,17 @@ function getShiftTagStyle(code: ShiftCode): string {
 
 interface InterScheduleCardProps {
   shifts: Record<string, ShiftCode>;
+  tasks?: DailyTask[];
+  onAddTask?: (task: DailyTask) => void;
   compact?: boolean;
 }
 
-export function InterScheduleCard({ shifts, compact = false }: InterScheduleCardProps) {
+export function InterScheduleCard({
+  shifts,
+  tasks = [],
+  onAddTask,
+  compact = false,
+}: InterScheduleCardProps) {
   const [expanded, setExpanded] = useState(false);
 
   const upcoming = useMemo(() => {
@@ -193,10 +243,48 @@ export function InterScheduleCard({ shifts, compact = false }: InterScheduleCard
     return { nowMs, list: future.length > 0 ? future : INTER_FIXTURES_WIB.slice(-3) };
   }, []);
 
+  const remindedIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of tasks) {
+      if (t.completed) continue;
+      const m = /\[inter:([^\]]+)\]/.exec(t.notes || '');
+      if (m) set.add(m[1]);
+    }
+    return set;
+  }, [tasks]);
+
+  const handleRemind = (f: InterFixture) => {
+    if (!onAddTask || !f.timeWib || remindedIds.has(f.id)) return;
+    const rem = shiftKickoffMinutes(f.dateWib, f.timeWib, -30);
+    const title = f.isHome
+      ? `Nonton Inter Milan vs ${f.opponent}`
+      : `Nonton ${f.opponent} vs Inter Milan`;
+    const clash = getShiftClashNote(f, shifts);
+    const task: DailyTask = {
+      id: uid('inter'),
+      title,
+      notes: `[inter:${f.id}] Kick-off ${formatWibDate(f.dateWib)} ${f.timeWib} WIB · ${f.competition} · ${f.venue}${clash ? ` (${clash})` : ''}`,
+      dueDate: rem.date,
+      dueTime: f.timeWib,
+      priority: 3,
+      project: 'Pribadi',
+      completed: false,
+      reminderTime: rem.time,
+      reminderReason: clash
+        ? `30 menit sebelum kick-off. Perhatian: ${clash}.`
+        : `30 menit sebelum kick-off (${f.timeWib} WIB).`,
+      repeat: 'none',
+      createdAt: new Date().toISOString(),
+    };
+    onAddTask(task);
+  };
+
   const nextMatch = upcoming.list[0];
   const restMatches = upcoming.list.slice(1);
   const visibleRest = expanded ? restMatches : restMatches.slice(0, compact ? 2 : 3);
   const nextShift = nextMatch ? shifts[nextMatch.dateWib] || '' : '';
+  const nextClash = nextMatch ? getShiftClashNote(nextMatch, shifts) : '';
+  const nextReminded = nextMatch ? remindedIds.has(nextMatch.id) : false;
 
   return (
     <section
@@ -282,6 +370,44 @@ export function InterScheduleCard({ shifts, compact = false }: InterScheduleCard
               )}
             </div>
           </div>
+
+          {(nextClash || (onAddTask && nextMatch.timeWib)) && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3">
+              {nextClash ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{nextClash}</span>
+                </span>
+              ) : (
+                <span className="text-[11px] text-sky-100/75">Tidak bentrok dengan jadwal shift</span>
+              )}
+
+              {onAddTask && nextMatch.timeWib && (
+                <button
+                  type="button"
+                  disabled={nextReminded}
+                  onClick={() => handleRemind(nextMatch)}
+                  className={`dash-spring inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold active:scale-95 ${
+                    nextReminded
+                      ? 'bg-emerald-400/25 text-emerald-100'
+                      : 'bg-white text-[#0139A6] hover:bg-sky-50'
+                  }`}
+                >
+                  {nextReminded ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                      <span>Pengingat aktif</span>
+                    </>
+                  ) : (
+                    <>
+                      <Bell className="h-3.5 w-3.5" />
+                      <span>Ingatkan -30 mnt</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -290,6 +416,8 @@ export function InterScheduleCard({ shifts, compact = false }: InterScheduleCard
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
           {visibleRest.map((m) => {
             const myShift = shifts[m.dateWib] || '';
+            const clash = getShiftClashNote(m, shifts);
+            const reminded = remindedIds.has(m.id);
             return (
               <div
                 key={m.id}
@@ -314,14 +442,46 @@ export function InterScheduleCard({ shifts, compact = false }: InterScheduleCard
                       {m.note}
                     </p>
                   )}
+                  {clash && (
+                    <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      <span>{clash}</span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-xs">
                   <span className="text-[var(--muted)]">{formatWibDate(m.dateWib)}</span>
-                  <span className="font-mono font-semibold tabular-nums text-[var(--ink)]">
-                    {m.timeWib ? `${m.timeWib} WIB` : 'TBA'}
-                    {m.provisional ? '*' : ''}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono font-semibold tabular-nums text-[var(--ink)]">
+                      {m.timeWib ? `${m.timeWib} WIB` : 'TBA'}
+                      {m.provisional ? '*' : ''}
+                    </span>
+                    {onAddTask && m.timeWib && (
+                      <button
+                        type="button"
+                        disabled={reminded}
+                        onClick={() => handleRemind(m)}
+                        title={reminded ? 'Pengingat aktif' : 'Ingatkan 30 menit sebelum kick-off'}
+                        aria-label={
+                          reminded
+                            ? `Pengingat ${m.opponent} sudah aktif`
+                            : `Ingatkan pertandingan melawan ${m.opponent}`
+                        }
+                        className={`dash-spring flex h-7 w-7 items-center justify-center rounded-lg active:scale-90 ${
+                          reminded
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                            : 'bg-white/80 text-[#0139A6] hover:bg-white dark:bg-white/10 dark:text-sky-300 dark:hover:bg-white/20'
+                        }`}
+                      >
+                        {reminded ? (
+                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                        ) : (
+                          <Bell className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
