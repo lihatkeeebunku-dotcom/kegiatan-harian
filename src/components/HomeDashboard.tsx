@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
@@ -306,6 +306,21 @@ export function HomeDashboard({
   onNavigate,
 }: HomeDashboardProps) {
   const [showWidgetEditor, setShowWidgetEditor] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const liveClock = useMemo(() => {
+    const local = new Date(nowMs + tz * 3600_000);
+    const hh = String(local.getUTCHours()).padStart(2, '0');
+    const mm = String(local.getUTCMinutes()).padStart(2, '0');
+    const ss = String(local.getUTCSeconds()).padStart(2, '0');
+    const tzLabel = tz === 8 ? 'WITA' : tz === 9 ? 'WIT' : 'WIB';
+    return { hhmm: `${hh}:${mm}`, ss, tzLabel };
+  }, [nowMs, tz]);
 
   const isViewingToday = selectedDate === todayIso;
   const { hour, minutesSinceMidnight } = getLocalClock(tz);
@@ -511,9 +526,19 @@ export function HomeDashboard({
               {shiftToday ? SHIFT_NAMES[shiftToday] : 'Belum diisi'}
             </h2>
           </div>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/22 backdrop-blur-md">
-            <GreetingIcon className="h-5 w-5" />
-          </span>
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/22 backdrop-blur-md">
+              <GreetingIcon className="h-5 w-5" />
+            </span>
+            <div
+              className="rounded-xl bg-white/18 px-2.5 py-1 text-right font-mono leading-none backdrop-blur-md ring-1 ring-white/25 tabular-nums"
+              aria-label={`Jam sekarang ${liveClock.hhmm} ${liveClock.tzLabel}`}
+            >
+              <span className="text-sm font-extrabold">{liveClock.hhmm}</span>
+              <span className="ml-0.5 text-[10px] font-semibold opacity-75">:{liveClock.ss}</span>
+              <span className="ml-1 text-[10px] font-bold opacity-80">{liveClock.tzLabel}</span>
+            </div>
+          </div>
         </div>
 
         {shiftTimeText && (

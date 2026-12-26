@@ -18,10 +18,11 @@ import {
   saveTimelineLocal,
   type ParsedTimelineData,
   type TimelineActivityItem,
-  type TimelinePoint,
   type TimelineVisitItem,
 } from '../lib/timeline';
 import { formatDateId, SHIFT_NAMES, shiftDateDays } from '../lib/storage';
+
+const GOOGLE_MAPS_TIMELINE_URL = 'https://www.google.com/maps/timeline';
 
 function formatDistance(meters: number): string {
   if (meters >= 1000) return `${(meters / 1000).toFixed(1).replace('.', ',')} km`;
@@ -105,67 +106,6 @@ export function TimelineView({
     () => activities.reduce((sum, a) => sum + a.distanceMeters, 0),
     [activities]
   );
-
-  const googleMapsLink = useMemo(() => {
-    const coord = (pt: TimelinePoint) => `${pt.lat},${pt.lng}`;
-    if (visits.length >= 2) {
-      const origin = coord(visits[0]);
-      const destination = coord(visits[visits.length - 1]);
-      const middle = visits.slice(1, -1).slice(0, 8).map(coord);
-      const wp = middle.length > 0 ? `&waypoints=${encodeURIComponent(middle.join('|'))}` : '';
-      return {
-        url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}${wp}`,
-        isRoute: true,
-      };
-    }
-    if (visits.length === 1 && activities.length >= 1) {
-      const start = activities[0].start;
-      const end = activities[activities.length - 1].end;
-      const distFromStart = Math.abs(start.lat - visits[0].lat) + Math.abs(start.lng - visits[0].lng);
-      const distFromEnd = Math.abs(end.lat - visits[0].lat) + Math.abs(end.lng - visits[0].lng);
-      if (distFromStart > 0.001) {
-        return {
-          url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(coord(start))}&destination=${encodeURIComponent(coord(visits[0]))}`,
-          isRoute: true,
-        };
-      }
-      if (distFromEnd > 0.001) {
-        return {
-          url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(coord(visits[0]))}&destination=${encodeURIComponent(coord(end))}`,
-          isRoute: true,
-        };
-      }
-    }
-    if (visits.length === 1) {
-      return {
-        url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coord(visits[0]))}`,
-        isRoute: false,
-      };
-    }
-    if (activities.length >= 1) {
-      const origin = coord(activities[0].start);
-      const destination = coord(activities[activities.length - 1].end);
-      return {
-        url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`,
-        isRoute: true,
-      };
-    }
-    if (dayRawPath.length >= 2) {
-      const origin = coord(dayRawPath[0]);
-      const destination = coord(dayRawPath[dayRawPath.length - 1]);
-      return {
-        url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`,
-        isRoute: true,
-      };
-    }
-    if (dayRawPath.length === 1) {
-      return {
-        url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(coord(dayRawPath[0]))}`,
-        isRoute: false,
-      };
-    }
-    return null;
-  }, [visits, activities, dayRawPath]);
 
   const shiftToday = shifts[selectedDate] || '';
   const expenseToday = useMemo(() => {
@@ -316,17 +256,15 @@ export function TimelineView({
             <h2 className="text-sm font-bold text-[var(--ink)]">
               Urutan Perjalanan · {formatDateId(selectedDate)}
             </h2>
-            {googleMapsLink && (
-              <a
-                href={googleMapsLink.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 text-[11px] font-bold text-[var(--on-accent)] transition-colors hover:bg-[var(--accent-hover)]"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>{googleMapsLink.isRoute ? 'Buka Rute' : 'Buka Lokasi'}</span>
-              </a>
-            )}
+            <a
+              href={GOOGLE_MAPS_TIMELINE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 text-[11px] font-bold text-[var(--on-accent)] transition-colors hover:bg-[var(--accent-hover)]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>Buka Timeline</span>
+            </a>
           </div>
 
           {availableDates.length > 0 && (
@@ -364,8 +302,8 @@ export function TimelineView({
           ) : dayItems.length === 0 && dayRawPath.length > 0 ? (
             <div className="mt-4 rounded-2xl bg-[var(--surface-soft)] px-4 py-5 text-xs text-[var(--muted)]">
               Tercatat {dayRawPath.length} titik koordinat GPS pada tanggal ini. Gunakan tombol{' '}
-              <strong className="text-[var(--ink)]">Buka Rute</strong> di atas untuk melihatnya di
-              aplikasi Google Maps.
+              <strong className="text-[var(--ink)]">Buka Timeline</strong> di atas untuk membukanya
+              di Google Maps Timeline.
             </div>
           ) : (
             <ul className="mt-4 space-y-2.5">
@@ -402,7 +340,6 @@ export function TimelineView({
                   );
                 }
 
-                const activityUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(`${item.start.lat},${item.start.lng}`)}&destination=${encodeURIComponent(`${item.end.lat},${item.end.lng}`)}`;
                 return (
                   <li
                     key={item.id}
@@ -420,11 +357,11 @@ export function TimelineView({
                       </p>
                     </div>
                     <a
-                      href={activityUrl}
+                      href={GOOGLE_MAPS_TIMELINE_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`Buka rute ${item.activityType} di Google Maps`}
-                      title="Buka rute di Google Maps"
+                      aria-label={`Buka ${item.activityType} di Google Maps Timeline`}
+                      title="Buka Google Maps Timeline"
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--accent)]"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
