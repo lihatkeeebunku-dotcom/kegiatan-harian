@@ -127,6 +127,7 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'inter', label: 'Jadwal Inter Milan', enabled: true },
   { id: 'keuangan', label: 'Pengeluaran Harian', enabled: true },
   { id: 'hidrasi', label: 'Hidrasi & Tidur', enabled: true },
+  { id: 'screentime', label: 'Screen On Time', enabled: true },
 ];
 
 export function normalizeWidgets(raw: unknown): WidgetConfig[] {

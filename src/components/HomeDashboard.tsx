@@ -38,6 +38,7 @@ import {
 import { InterScheduleCard } from './InterScheduleCard';
 import { FinanceSummaryCard } from './FinanceSummaryCard';
 import { WellnessCard } from './WellnessCard';
+import { ScreenTimeCard } from './ScreenTimeCard';
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
 
 const SHIFT_GLASS_THEME: Record<
@@ -234,6 +235,7 @@ export function HomeDashboard({
       inter: true,
       keuangan: true,
       hidrasi: true,
+      screentime: true,
     };
     widgets.forEach((w) => {
       map[w.id] = w.enabled;
@@ -242,7 +244,8 @@ export function HomeDashboard({
   }, [widgets]);
 
   const anyMainEnabled = enabledMap.fokus || enabledMap.tugas || enabledMap.ai || enabledMap.progres;
-  const anyEnabled = anyMainEnabled || enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi;
+  const anyEnabled =
+    anyMainEnabled || enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi || enabledMap.screentime;
 
   const shiftToday = shifts[selectedDate] || '';
   const partnersToday = shiftPartners[selectedDate] || [];
@@ -987,46 +990,61 @@ export function HomeDashboard({
             </div>
           )}
 
-          {/* Pengeluaran Harian, Hidrasi & Tidur, dan Jadwal Inter Milan */}
-          {(enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi) && (
-            <div className="grid gap-5 lg:grid-cols-2">
-              {enabledMap.keuangan && (
+          {/* Pengeluaran Harian, Hidrasi & Tidur, Screen On Time, dan Jadwal Inter Milan */}
+          {(enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi || enabledMap.screentime) && (() => {
+            const lowerCards = [
+              enabledMap.keuangan ? (
                 <FinanceSummaryCard
+                  key="keuangan"
                   selectedDate={selectedDate}
                   onSelectDate={onChangeDate}
                   finance={finance}
                   compact={compactWidgets}
                 />
-              )}
-              {enabledMap.hidrasi && (
+              ) : null,
+              enabledMap.hidrasi ? (
                 <WellnessCard
+                  key="hidrasi"
                   selectedDate={selectedDate}
                   shifts={shifts}
                   shiftHours={shiftHours}
                   tasks={tasks}
                   onAddTask={onAddTask}
                 />
-              )}
-              {enabledMap.inter && (
-                <div
-                  className={
-                    enabledMap.keuangan && enabledMap.hidrasi
-                      ? 'lg:col-span-2'
-                      : !enabledMap.keuangan && !enabledMap.hidrasi
-                        ? 'lg:col-span-2'
-                        : ''
-                  }
-                >
-                  <InterScheduleCard
-                    shifts={shifts}
-                    tasks={tasks}
-                    onAddTask={onAddTask}
-                    compact={compactWidgets}
-                  />
-                </div>
-              )}
-            </div>
-          )}
+              ) : null,
+              enabledMap.screentime ? (
+                <ScreenTimeCard
+                  key="screentime"
+                  selectedDate={selectedDate}
+                  onSelectDate={onChangeDate}
+                  shifts={shifts}
+                  compact={compactWidgets}
+                />
+              ) : null,
+              enabledMap.inter ? (
+                <InterScheduleCard
+                  key="inter"
+                  shifts={shifts}
+                  tasks={tasks}
+                  onAddTask={onAddTask}
+                  compact={compactWidgets}
+                />
+              ) : null,
+            ].filter(Boolean);
+            const isOdd = lowerCards.length % 2 === 1;
+            return (
+              <div className="grid gap-5 lg:grid-cols-2">
+                {lowerCards.map((card, idx) => (
+                  <div
+                    key={idx}
+                    className={isOdd && idx === lowerCards.length - 1 ? 'lg:col-span-2' : ''}
+                  >
+                    {card}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </>
       )}
     </div>
