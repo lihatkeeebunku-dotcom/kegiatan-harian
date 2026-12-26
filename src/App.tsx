@@ -44,10 +44,13 @@ import {
   formatHHMM,
   isoNowWithTz,
   loadLocal,
+  loadShiftRoster,
   saveLocal,
+  saveShiftRoster,
   SHIFT_NAMES,
   shiftDateDays,
   uid,
+  type ShiftRosterMap,
 } from './lib/storage';
 import type {
   ChatMessage,
@@ -134,6 +137,7 @@ export default function App() {
   const [shiftPartners, setShiftPartners] = useState<Record<string, string[]>>(() =>
     loadLocal('jaga_shift_partners', {})
   );
+  const [shiftRoster, setShiftRoster] = useState<ShiftRosterMap>(() => loadShiftRoster());
   const [shiftHours, setShiftHours] = useState<ShiftHoursMap>(() =>
     loadLocal('jaga_shift_hours', DEFAULT_SHIFT_HOURS)
   );
@@ -759,7 +763,8 @@ export default function App() {
 
   const handleApplyBatchShifts = (
     entries: Array<[string, ShiftCode]>,
-    partnersMap?: Record<string, string[]>
+    partnersMap?: Record<string, string[]>,
+    rosterMap?: ShiftRosterMap
   ) => {
     const updated = { ...shifts };
     entries.forEach(([k, v]) => {
@@ -780,12 +785,22 @@ export default function App() {
       saveLocal('jaga_shift_partners', updatedPartners);
       patch.shiftPartners = updatedPartners;
     }
+    if (rosterMap && Object.keys(rosterMap).length > 0) {
+      const updatedRoster: ShiftRosterMap = { ...shiftRoster };
+      for (const [k, day] of Object.entries(rosterMap)) {
+        updatedRoster[k] = day;
+      }
+      setShiftRoster(updatedRoster);
+      saveShiftRoster(updatedRoster);
+    }
     scheduleUserStateSave(patch);
     pushToast(
       'Jadwal shift diperbarui',
-      partnersMap && Object.keys(partnersMap).length > 0
-        ? `${entries.length} hari & partner jaga berhasil diisi.`
-        : `${entries.length} hari berhasil diisi.`,
+      rosterMap && Object.keys(rosterMap).length > 0
+        ? `${entries.length} hari & daftar jaga Pagi/Siang/Malam berhasil diisi.`
+        : partnersMap && Object.keys(partnersMap).length > 0
+          ? `${entries.length} hari & partner jaga berhasil diisi.`
+          : `${entries.length} hari berhasil diisi.`,
       'success'
     );
   };
@@ -1072,10 +1087,13 @@ export default function App() {
               todayIso={todayIso}
               shifts={shifts}
               shiftPartners={shiftPartners}
+              shiftRoster={shiftRoster}
               shiftHours={shiftHours}
               prayers={prayersToday}
               nextPrayer={nextPrayer}
               locationLabel={loc.label}
+              lat={loc.lat}
+              lng={loc.lng}
               tz={loc.tz}
               userName={user?.displayName || ''}
               tasks={tasks}
@@ -1144,6 +1162,7 @@ export default function App() {
             <ShiftView
               shifts={shifts}
               shiftPartners={shiftPartners}
+              shiftRoster={shiftRoster}
               shiftHours={shiftHours}
               onUpdateShiftHours={(next) => {
                 setShiftHours(next);
@@ -1152,6 +1171,10 @@ export default function App() {
               }}
               onChangeShift={handleChangeShift}
               onChangeShiftPartners={handleChangeShiftPartners}
+              onUpdateShiftRoster={(next) => {
+                setShiftRoster(next);
+                saveShiftRoster(next);
+              }}
               onApplyBatchShifts={handleApplyBatchShifts}
               todayIso={todayIso}
             />

@@ -127,7 +127,6 @@ export const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'inter', label: 'Jadwal Inter Milan', enabled: true },
   { id: 'keuangan', label: 'Pengeluaran Harian', enabled: true },
   { id: 'hidrasi', label: 'Hidrasi & Tidur', enabled: true },
-  { id: 'screentime', label: 'Screen On Time', enabled: true },
 ];
 
 export function normalizeWidgets(raw: unknown): WidgetConfig[] {
@@ -267,3 +266,75 @@ export function tzIanaName(tz: number): string {
   if (tz === 9) return 'Asia/Jayapura';
   return 'Asia/Jakarta';
 }
+
+export interface DayShiftRoster {
+  P: string[];
+  S: string[];
+  M: string[];
+}
+
+export type ShiftRosterMap = Record<string, DayShiftRoster>;
+
+export const SHIFT_ROSTER_KEY = 'jaga_shift_roster';
+
+function cleanNamesList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(trimmed);
+    if (out.length >= 25) break;
+  }
+  return out;
+}
+
+export function loadShiftRoster(): ShiftRosterMap {
+  const raw = loadLocal<Record<string, Partial<DayShiftRoster>>>(SHIFT_ROSTER_KEY, {});
+  if (!raw || typeof raw !== 'object') return {};
+  const cleaned: ShiftRosterMap = {};
+  for (const [date, entry] of Object.entries(raw)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const day: DayShiftRoster = {
+      P: cleanNamesList(entry.P),
+      S: cleanNamesList(entry.S),
+      M: cleanNamesList(entry.M),
+    };
+    if (day.P.length > 0 || day.S.length > 0 || day.M.length > 0) {
+      cleaned[date] = day;
+    }
+  }
+  return cleaned;
+}
+
+export function saveShiftRoster(roster: ShiftRosterMap): boolean {
+  return saveLocal(SHIFT_ROSTER_KEY, roster);
+}
+
+export function resolveDayRoster(
+  roster: ShiftRosterMap | undefined,
+  date: string,
+  shiftCode: ShiftCode,
+  partners: string[] = []
+): DayShiftRoster {
+  const saved = roster?.[date];
+  const day: DayShiftRoster = {
+    P: saved?.P ? [...saved.P] : [],
+    S: saved?.S ? [...saved.S] : [],
+    M: saved?.M ? [...saved.M] : [],
+  };
+  if (
+    partners.length > 0 &&
+    (shiftCode === 'P' || shiftCode === 'S' || shiftCode === 'M') &&
+    day[shiftCode].length === 0
+  ) {
+    day[shiftCode] = cleanNamesList(partners);
+  }
+  return day;
+}
+

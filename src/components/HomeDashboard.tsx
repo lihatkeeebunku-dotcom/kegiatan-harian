@@ -7,6 +7,12 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudDrizzle,
+  CloudLightning,
+  CloudMoon,
+  CloudRain,
+  CloudSun,
   Dumbbell,
   Flame,
   MapPin,
@@ -17,6 +23,7 @@ import {
   Sun,
   Sunrise,
   Sunset,
+  Umbrella,
   Users,
 } from 'lucide-react';
 import type {
@@ -32,14 +39,21 @@ import {
   formatDateId,
   formatHHMM,
   PRIORITY_LABELS,
+  resolveDayRoster,
   SHIFT_NAMES,
   shiftDateDays,
+  type ShiftRosterMap,
 } from '../lib/storage';
 import { InterScheduleCard } from './InterScheduleCard';
 import { FinanceSummaryCard } from './FinanceSummaryCard';
 import { WellnessCard } from './WellnessCard';
-import { ScreenTimeCard } from './ScreenTimeCard';
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
+import {
+  buildShiftWeatherSummary,
+  useWeather,
+  type WeatherIconKind,
+} from '../hooks/useWeather';
+import { WeatherBackdrop } from './WeatherBackdrop';
 
 const SHIFT_GLASS_THEME: Record<
   ShiftCode,
@@ -159,10 +173,13 @@ interface HomeDashboardProps {
   todayIso: string;
   shifts: Record<string, ShiftCode>;
   shiftPartners: Record<string, string[]>;
+  shiftRoster?: ShiftRosterMap;
   shiftHours?: ShiftHoursMap;
   prayers: Array<[string, number]>;
   nextPrayer: { name: string; time: string; leftMinutes: number } | null;
   locationLabel?: string;
+  lat?: number;
+  lng?: number;
   tz?: number;
   userName?: string;
   tasks: DailyTask[];
@@ -192,10 +209,13 @@ export function HomeDashboard({
   todayIso,
   shifts,
   shiftPartners,
+  shiftRoster,
   shiftHours,
   prayers,
   nextPrayer,
   locationLabel,
+  lat = -7.58,
+  lng = 110.29,
   tz = 7,
   userName = '',
   tasks,
@@ -235,7 +255,6 @@ export function HomeDashboard({
       inter: true,
       keuangan: true,
       hidrasi: true,
-      screentime: true,
     };
     widgets.forEach((w) => {
       map[w.id] = w.enabled;
@@ -244,11 +263,16 @@ export function HomeDashboard({
   }, [widgets]);
 
   const anyMainEnabled = enabledMap.fokus || enabledMap.tugas || enabledMap.ai || enabledMap.progres;
-  const anyEnabled =
-    anyMainEnabled || enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi || enabledMap.screentime;
+  const anyEnabled = anyMainEnabled || enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi;
 
   const shiftToday = shifts[selectedDate] || '';
   const partnersToday = shiftPartners[selectedDate] || [];
+  const dayRosterToday = useMemo(
+    () => resolveDayRoster(shiftRoster, selectedDate, shiftToday, partnersToday),
+    [shiftRoster, selectedDate, shiftToday, partnersToday]
+  );
+  const hasAnyRosterToday =
+    dayRosterToday.P.length > 0 || dayRosterToday.S.length > 0 || dayRosterToday.M.length > 0;
   const tomorrowIso = shiftDateDays(selectedDate, 1);
   const shiftTomorrow = shifts[tomorrowIso] || '';
 
@@ -259,6 +283,31 @@ export function HomeDashboard({
     const r = shiftHours[shiftToday];
     return r ? `${r.start} – ${r.end}${r.nextDay ? ' (+1)' : ''}` : '';
   }, [shiftHours, shiftToday]);
+
+  const weatherForecast = useWeather(lat, lng, tz);
+  const weatherSummary = useMemo(
+    () =>
+      buildShiftWeatherSummary(
+        weatherForecast,
+        selectedDate,
+        isViewingToday,
+        shiftToday,
+        shiftHours,
+        hour
+      ),
+    [weatherForecast, selectedDate, isViewingToday, shiftToday, shiftHours, hour]
+  );
+
+  const weatherIconMap: Record<WeatherIconKind, typeof Sun> = {
+    sun: weatherSummary?.isNight ? Moon : Sun,
+    partly: weatherSummary?.isNight ? CloudMoon : CloudSun,
+    cloud: Cloud,
+    drizzle: CloudDrizzle,
+    rain: CloudRain,
+    storm: CloudLightning,
+  };
+  const WeatherIcon = weatherSummary ? weatherIconMap[weatherSummary.icon] : Cloud;
+  const isLightShiftCard = shiftToday === 'S' || shiftToday === 'L';
 
   const priorityTasks = useMemo(() => {
     return tasks
@@ -369,6 +418,13 @@ export function HomeDashboard({
         aria-hidden="true"
         className={`pointer-events-none absolute -bottom-14 -left-10 h-44 w-44 rounded-full blur-2xl ${shiftTheme.orb2}`}
       />
+      {weatherSummary && (
+        <WeatherBackdrop
+          icon={weatherSummary.icon}
+          isLight={isLightShiftCard}
+          isNight={weatherSummary.isNight}
+        />
+      )}
 
       <div className="relative z-10">
         <div className="flex items-start justify-between gap-3">
@@ -393,34 +449,71 @@ export function HomeDashboard({
 
         <p className="mt-2.5 text-xs leading-relaxed opacity-85">{shiftTheme.mood}</p>
 
-        {(shiftToday === 'P' ||
-          shiftToday === 'S' ||
-          shiftToday === 'M' ||
-          partnersToday.length > 0) && (
-          <div className="mt-4">
-            <p className="text-[11px] font-semibold opacity-75">Partner jaga</p>
-            {partnersToday.length > 0 ? (
-              <div className="mt-1.5 flex items-center gap-2.5">
-                <div className="flex -space-x-2 shrink-0" aria-hidden="true">
-                  {partnersToday.slice(0, 3).map((name) => (
-                    <span
-                      key={name}
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/28 text-[11px] font-bold backdrop-blur-md ring-2 ring-white/50"
-                    >
-                      {getInitials(name)}
-                    </span>
-                  ))}
+        {hasAnyRosterToday ? (
+          <div
+            className={`mt-4 space-y-1 rounded-2xl px-3 py-2.5 backdrop-blur-md ring-1 ${
+              isLightShiftCard
+                ? 'bg-white/40 ring-white/55'
+                : 'bg-white/14 ring-white/22'
+            }`}
+          >
+            <p className="text-[11px] font-semibold opacity-75">Petugas jaga hari ini</p>
+            {(['P', 'S', 'M'] as const).map((code) => {
+              const names = dayRosterToday[code];
+              if (names.length === 0) return null;
+              return (
+                <div key={code} className="flex items-start gap-2 text-xs leading-snug">
+                  <span className="w-11 shrink-0 font-bold opacity-90">{SHIFT_NAMES[code]}</span>
+                  <span className="min-w-0 flex-1 opacity-95">{names.join(', ')}</span>
                 </div>
-                <span className="truncate text-sm font-semibold">
-                  {partnersToday.join(', ')}
-                </span>
-              </div>
-            ) : (
+              );
+            })}
+          </div>
+        ) : (
+          (shiftToday === 'P' || shiftToday === 'S' || shiftToday === 'M') && (
+            <div className="mt-4">
+              <p className="text-[11px] font-semibold opacity-75">Partner jaga</p>
               <p className="mt-1 inline-flex items-center gap-1.5 text-xs opacity-80">
                 <Users className="h-3.5 w-3.5 shrink-0" />
                 <span>Belum ada partner</span>
               </p>
-            )}
+            </div>
+          )
+        )}
+        {weatherSummary && (
+          <div
+            className={`mt-3.5 rounded-2xl px-3 py-2.5 backdrop-blur-md ring-1 ${
+              isLightShiftCard
+                ? 'bg-white/45 ring-white/60'
+                : 'bg-white/15 ring-white/25'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <WeatherIcon
+                  className={`h-4 w-4 shrink-0 ${
+                    weatherSummary.icon === 'sun' ? 'weather-icon-pulse' : 'weather-icon-float'
+                  }`}
+                />
+                <span className="truncate text-xs font-bold">
+                  {weatherSummary.conditionLabel}
+                </span>
+                {locationLabel && (
+                  <span className="truncate text-[11px] opacity-75">· {locationLabel}</span>
+                )}
+              </div>
+              <b className="shrink-0 font-mono text-xs font-extrabold tabular-nums">
+                {weatherSummary.tempLabel}
+              </b>
+            </div>
+            <p
+              className={`mt-1 flex items-center gap-1.5 text-[11px] leading-snug ${
+                weatherSummary.isRainWarning ? 'font-bold' : 'opacity-85'
+              }`}
+            >
+              {weatherSummary.isRainWarning && <Umbrella className="h-3.5 w-3.5 shrink-0" />}
+              <span>{weatherSummary.rainAlertText}</span>
+            </p>
           </div>
         )}
       </div>
@@ -990,61 +1083,46 @@ export function HomeDashboard({
             </div>
           )}
 
-          {/* Pengeluaran Harian, Hidrasi & Tidur, Screen On Time, dan Jadwal Inter Milan */}
-          {(enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi || enabledMap.screentime) && (() => {
-            const lowerCards = [
-              enabledMap.keuangan ? (
+          {/* Pengeluaran Harian, Hidrasi & Tidur, dan Jadwal Inter Milan */}
+          {(enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi) && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              {enabledMap.keuangan && (
                 <FinanceSummaryCard
-                  key="keuangan"
                   selectedDate={selectedDate}
                   onSelectDate={onChangeDate}
                   finance={finance}
                   compact={compactWidgets}
                 />
-              ) : null,
-              enabledMap.hidrasi ? (
+              )}
+              {enabledMap.hidrasi && (
                 <WellnessCard
-                  key="hidrasi"
                   selectedDate={selectedDate}
                   shifts={shifts}
                   shiftHours={shiftHours}
                   tasks={tasks}
                   onAddTask={onAddTask}
                 />
-              ) : null,
-              enabledMap.screentime ? (
-                <ScreenTimeCard
-                  key="screentime"
-                  selectedDate={selectedDate}
-                  onSelectDate={onChangeDate}
-                  shifts={shifts}
-                  compact={compactWidgets}
-                />
-              ) : null,
-              enabledMap.inter ? (
-                <InterScheduleCard
-                  key="inter"
-                  shifts={shifts}
-                  tasks={tasks}
-                  onAddTask={onAddTask}
-                  compact={compactWidgets}
-                />
-              ) : null,
-            ].filter(Boolean);
-            const isOdd = lowerCards.length % 2 === 1;
-            return (
-              <div className="grid gap-5 lg:grid-cols-2">
-                {lowerCards.map((card, idx) => (
-                  <div
-                    key={idx}
-                    className={isOdd && idx === lowerCards.length - 1 ? 'lg:col-span-2' : ''}
-                  >
-                    {card}
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
+              )}
+              {enabledMap.inter && (
+                <div
+                  className={
+                    enabledMap.keuangan && enabledMap.hidrasi
+                      ? 'lg:col-span-2'
+                      : !enabledMap.keuangan && !enabledMap.hidrasi
+                        ? 'lg:col-span-2'
+                        : ''
+                  }
+                >
+                  <InterScheduleCard
+                    shifts={shifts}
+                    tasks={tasks}
+                    onAddTask={onAddTask}
+                    compact={compactWidgets}
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

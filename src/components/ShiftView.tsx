@@ -18,9 +18,12 @@ import {
   formatDurationHours,
   loadLocal,
   pad2,
+  resolveDayRoster,
   saveLocal,
   shiftCrossesMidnight,
   SHIFT_NAMES,
+  type DayShiftRoster,
+  type ShiftRosterMap,
 } from '../lib/storage';
 import { scanShiftPhoto } from '../lib/ai';
 
@@ -43,13 +46,16 @@ const SHIFT_OPTIONS: Array<{ code: ShiftCode; label: string }> = [
 interface ShiftViewProps {
   shifts: Record<string, ShiftCode>;
   shiftPartners: Record<string, string[]>;
+  shiftRoster: ShiftRosterMap;
   shiftHours: ShiftHoursMap;
   onUpdateShiftHours: (next: ShiftHoursMap) => void;
   onChangeShift: (key: string, next: ShiftCode) => void;
   onChangeShiftPartners: (key: string, partners: string[]) => void;
+  onUpdateShiftRoster: (next: ShiftRosterMap) => void;
   onApplyBatchShifts: (
     entries: Array<[string, ShiftCode]>,
-    partnersMap?: Record<string, string[]>
+    partnersMap?: Record<string, string[]>,
+    rosterMap?: ShiftRosterMap
   ) => void;
   todayIso: string;
 }
@@ -71,10 +77,12 @@ async function fileToJpegBase64(file: File): Promise<{ base64: string; mimeType:
 export function ShiftView({
   shifts,
   shiftPartners,
+  shiftRoster,
   shiftHours,
   onUpdateShiftHours,
   onChangeShift,
   onChangeShiftPartners,
+  onUpdateShiftRoster,
   onApplyBatchShifts,
   todayIso,
 }: ShiftViewProps) {
@@ -82,7 +90,11 @@ export function ShiftView({
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayIso);
-  const [partnerInput, setPartnerInput] = useState('');
+  const [rosterInputs, setRosterInputs] = useState<{ P: string; S: string; M: string }>({
+    P: '',
+    S: '',
+    M: '',
+  });
   const [showHoursEditor, setShowHoursEditor] = useState(false);
   const [copiedRecap, setCopiedRecap] = useState(false);
   const [monthlyTargetHours, setMonthlyTargetHours] = useState<number>(() => {
@@ -98,6 +110,7 @@ export function ShiftView({
   const [pickedIndex, setPickedIndex] = useState<string>('');
   const [pendingApply, setPendingApply] = useState<Array<[string, ShiftCode]>>([]);
   const [pendingPartners, setPendingPartners] = useState<Record<string, string[]>>({});
+  const [pendingRoster, setPendingRoster] = useState<ShiftRosterMap>({});
 
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstDayOffset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
@@ -154,6 +167,7 @@ export function ShiftView({
     setPickedIndex('');
     setPendingApply([]);
     setPendingPartners({});
+    setPendingRoster({});
     setScanMsg('');
   };
 
@@ -162,6 +176,7 @@ export function ShiftView({
     if (indexStr === '') {
       setPendingApply([]);
       setPendingPartners({});
+      setPendingRoster({});
       return;
     }
     const idxNum = Number(indexStr);
@@ -171,12 +186,34 @@ export function ShiftView({
 
     const parsed: Array<[string, ShiftCode]> = [];
     const partnersByDate: Record<string, string[]> = {};
+    const rosterByDate: ShiftRosterMap = {};
     let partnerDayCount = 0;
+    let rosterDayCount = 0;
 
     for (let dayIdx = 0; dayIdx < daysInMonth; dayIdx++) {
+      const key = dateKey(viewYear, viewMonth, dayIdx + 1);
+
+      const dayRoster: DayShiftRoster = { P: [], S: [], M: [] };
+      const seenByShift = { P: new Set<string>(), S: new Set<string>(), M: new Set<string>() };
+      for (const other of list) {
+        const otherCode = (other.kode[dayIdx] || '').toUpperCase();
+        const nm = other.nama.trim();
+        if (!nm) continue;
+        if (otherCode === 'P' || otherCode === 'S' || otherCode === 'M') {
+          const low = nm.toLowerCase();
+          if (!seenByShift[otherCode].has(low)) {
+            seenByShift[otherCode].add(low);
+            dayRoster[otherCode].push(nm);
+          }
+        }
+      }
+      if (dayRoster.P.length > 0 || dayRoster.S.length > 0 || dayRoster.M.length > 0) {
+        rosterByDate[key] = dayRoster;
+        rosterDayCount++;
+      }
+
       const ch = (person.kode[dayIdx] || '').toUpperCase() as ShiftCode;
       if (ch !== 'P' && ch !== 'S' && ch !== 'M' && ch !== 'L') continue;
-      const key = dateKey(viewYear, viewMonth, dayIdx + 1);
       parsed.push([key, ch]);
 
       if (ch === 'P' || ch === 'S' || ch === 'M') {
@@ -196,12 +233,15 @@ export function ShiftView({
 
     setPendingApply(parsed);
     setPendingPartners(partnersByDate);
+    setPendingRoster(rosterByDate);
     const warn =
       person.kode.length !== daysInMonth
         ? ' Perhatian: jumlah hari terbaca tidak pas, periksa kembali tanggalnya.'
         : '';
     const partnerNote =
-      partnerDayCount > 0 ? ` Partner jaga otomatis terdeteksi untuk ${partnerDayCount} hari kerja.` : '';
+      rosterDayCount > 0
+        ? ` Daftar jaga Pagi/Siang/Malam terbaca untuk ${rosterDayCount} hari (${partnerDayCount} hari satu shift dengan Anda).`
+        : '';
     setScanMsg(
       `Cek dulu (${monthLabel}): ${parsed.map(([k, v]) => `${Number(k.slice(8))}=${v}`).join(', ')}.${partnerNote}${warn}`
     );
@@ -218,6 +258,7 @@ export function ShiftView({
     setPickedIndex('');
     setPendingApply([]);
     setPendingPartners({});
+    setPendingRoster({});
 
     try {
       const { base64, mimeType } = await fileToJpegBase64(selectedFile);
@@ -270,32 +311,55 @@ export function ShiftView({
 
   const selectedCode: ShiftCode = shifts[selectedDate] || '';
   const selectedPartners = shiftPartners[selectedDate] || [];
+  const savedMyName = String(loadLocal('jaga_nama', '') || '').trim();
+  const savedMyNameLower = savedMyName.toLowerCase();
+  const selectedDayRoster = useMemo(
+    () => resolveDayRoster(shiftRoster, selectedDate, selectedCode, selectedPartners),
+    [shiftRoster, selectedDate, selectedCode, selectedPartners]
+  );
 
-  const handleAddPartners = (e: React.FormEvent) => {
+  const commitDayRoster = (nextDay: DayShiftRoster, touchedShift: 'P' | 'S' | 'M') => {
+    const nextRoster: ShiftRosterMap = { ...shiftRoster };
+    if (nextDay.P.length === 0 && nextDay.S.length === 0 && nextDay.M.length === 0) {
+      delete nextRoster[selectedDate];
+    } else {
+      nextRoster[selectedDate] = nextDay;
+    }
+    onUpdateShiftRoster(nextRoster);
+
+    if (selectedCode === touchedShift) {
+      const colleagues = savedMyNameLower
+        ? nextDay[touchedShift].filter((n) => n.toLowerCase() !== savedMyNameLower)
+        : nextDay[touchedShift];
+      onChangeShiftPartners(selectedDate, colleagues.slice(0, 20));
+    }
+  };
+
+  const handleAddRosterNames = (shiftKey: 'P' | 'S' | 'M', e: React.FormEvent) => {
     e.preventDefault();
-    const rawNames = partnerInput
+    const rawNames = rosterInputs[shiftKey]
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
     if (rawNames.length === 0) return;
 
-    const existingLower = new Set(selectedPartners.map((n) => n.toLowerCase()));
-    const merged = [...selectedPartners];
-    rawNames.forEach((name) => {
-      if (!existingLower.has(name.toLowerCase())) {
-        existingLower.add(name.toLowerCase());
+    const current = selectedDayRoster[shiftKey];
+    const seen = new Set(current.map((n) => n.toLowerCase()));
+    const merged = [...current];
+    for (const name of rawNames) {
+      const low = name.toLowerCase();
+      if (!seen.has(low)) {
+        seen.add(low);
         merged.push(name);
       }
-    });
-    onChangeShiftPartners(selectedDate, merged.slice(0, 20));
-    setPartnerInput('');
+    }
+    commitDayRoster({ ...selectedDayRoster, [shiftKey]: merged.slice(0, 25) }, shiftKey);
+    setRosterInputs((prev) => ({ ...prev, [shiftKey]: '' }));
   };
 
-  const handleRemovePartner = (name: string) => {
-    onChangeShiftPartners(
-      selectedDate,
-      selectedPartners.filter((p) => p !== name)
-    );
+  const handleRemoveRosterName = (shiftKey: 'P' | 'S' | 'M', name: string) => {
+    const nextList = selectedDayRoster[shiftKey].filter((n) => n !== name);
+    commitDayRoster({ ...selectedDayRoster, [shiftKey]: nextList }, shiftKey);
   };
 
   return (
@@ -412,9 +476,13 @@ export function ShiftView({
               const isToday = key === todayIso;
               const isSelected = key === selectedDate;
               const partners = shiftPartners[key] || [];
+              const dayRoster = resolveDayRoster(shiftRoster, key, code, partners);
+              const totalPeople = dayRoster.P.length + dayRoster.S.length + dayRoster.M.length;
               const tooltipParts = [key];
               if (code) tooltipParts.push(`Shift ${SHIFT_NAMES[code]}`);
-              if (partners.length > 0) tooltipParts.push(`Partner: ${partners.join(', ')}`);
+              if (dayRoster.P.length > 0) tooltipParts.push(`P: ${dayRoster.P.join(', ')}`);
+              if (dayRoster.S.length > 0) tooltipParts.push(`S: ${dayRoster.S.join(', ')}`);
+              if (dayRoster.M.length > 0) tooltipParts.push(`M: ${dayRoster.M.join(', ')}`);
 
               return (
                 <button
@@ -436,13 +504,13 @@ export function ShiftView({
                   <span className="mt-0.5 text-[11px] font-extrabold opacity-90">
                     {code || '·'}
                   </span>
-                  {partners.length > 0 && (
+                  {totalPeople > 0 && (
                     <span
                       className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 text-[9px] font-semibold opacity-80"
-                      aria-label={`${partners.length} partner jaga`}
+                      aria-label={`${totalPeople} petugas jaga`}
                     >
                       <Users className="h-2.5 w-2.5" />
-                      {partners.length}
+                      {totalPeople}
                     </span>
                   )}
                 </button>
@@ -501,59 +569,110 @@ export function ShiftView({
               </div>
             </div>
 
-            <div className="space-y-2.5 rounded-2xl bg-[var(--bg)] p-4">
-              <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-[var(--accent)]" />
-                <h4 className="text-xs font-bold text-[var(--ink)]">Partner Jaga</h4>
-                <span className="text-xs text-[var(--muted)] tabular-nums">
-                  ({selectedPartners.length})
+            <div className="space-y-3 rounded-2xl bg-[var(--bg)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-[var(--accent)]" />
+                  <h4 className="text-xs font-bold text-[var(--ink)]">
+                    Petugas Jaga · Pagi, Siang &amp; Malam
+                  </h4>
+                </div>
+                <span className="text-[11px] text-[var(--muted)]">
+                  Otomatis terisi saat pindai foto jadwal
                 </span>
               </div>
 
-              {selectedPartners.length === 0 ? (
-                <p className="text-xs text-[var(--muted)]">
-                  {selectedCode === 'L'
-                    ? 'Tanggal ini libur — tidak ada partner jaga.'
-                    : 'Belum ada partner jaga untuk tanggal ini. Tambahkan manual di bawah atau pindai foto jadwal.'}
-                </p>
-              ) : (
-                <ul className="divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-[var(--surface)]">
-                  {selectedPartners.map((name) => (
-                    <li
-                      key={name}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs font-semibold text-[var(--ink)]"
+              <div className="grid gap-3 md:grid-cols-3">
+                {(['P', 'S', 'M'] as const).map((shiftKey) => {
+                  const list = selectedDayRoster[shiftKey];
+                  const isMine = selectedCode === shiftKey;
+                  const range = shiftHours[shiftKey];
+                  return (
+                    <div
+                      key={shiftKey}
+                      className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3 ${
+                        isMine
+                          ? 'border-[var(--accent)]/60 bg-[var(--surface)]'
+                          : 'border-[var(--line)] bg-[var(--surface)]/75'
+                      }`}
                     >
-                      <span className="truncate">{name}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePartner(name)}
-                        aria-label={`Hapus partner ${name}`}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold ${SHIFT_CELL_CLASS[shiftKey]}`}
+                          >
+                            {SHIFT_NAMES[shiftKey]} ({shiftKey})
+                          </span>
+                          {isMine && (
+                            <span className="rounded-md bg-[var(--accent)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]">
+                              Shift Anda
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                          {range.start}–{range.end}
+                          {range.nextDay ? ' (+1)' : ''} · {list.length} orang
+                        </p>
 
-              <form onSubmit={handleAddPartners} className="flex gap-2">
-                <input
-                  type="text"
-                  value={partnerInput}
-                  onChange={(e) => setPartnerInput(e.target.value)}
-                  placeholder="Tambah nama partner (pisahkan koma)..."
-                  className="min-h-[40px] flex-1 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 text-xs text-[var(--ink)] placeholder:text-[var(--muted)]"
-                />
-                <button
-                  type="submit"
-                  disabled={!partnerInput.trim()}
-                  className="flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Tambah</span>
-                </button>
-              </form>
+                        {list.length === 0 ? (
+                          <p className="py-2 text-[11px] text-[var(--muted)]">
+                            Belum ada data petugas.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1">
+                            {list.map((name) => {
+                              const isSelf =
+                                savedMyNameLower !== '' && name.toLowerCase() === savedMyNameLower;
+                              return (
+                                <li
+                                  key={name}
+                                  className="flex items-center justify-between gap-1.5 rounded-xl bg-[var(--bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)]"
+                                >
+                                  <span className="truncate">
+                                    {name}
+                                    {isSelf ? ' (Anda)' : ''}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveRosterName(shiftKey, name)}
+                                    aria-label={`Hapus ${name} dari shift ${SHIFT_NAMES[shiftKey]}`}
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+
+                      <form
+                        onSubmit={(e) => handleAddRosterNames(shiftKey, e)}
+                        className="flex gap-1.5 pt-1"
+                      >
+                        <input
+                          type="text"
+                          value={rosterInputs[shiftKey]}
+                          onChange={(e) =>
+                            setRosterInputs((prev) => ({ ...prev, [shiftKey]: e.target.value }))
+                          }
+                          placeholder={`+ Nama ${SHIFT_NAMES[shiftKey].toLowerCase()}`}
+                          className="min-h-[34px] min-w-0 flex-1 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-2.5 text-[11px] text-[var(--ink)] placeholder:text-[var(--muted)]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!rosterInputs[shiftKey].trim()}
+                          aria-label={`Tambah petugas ${SHIFT_NAMES[shiftKey]}`}
+                          className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--on-accent)] hover:bg-[var(--accent-hover)] disabled:opacity-45"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
@@ -622,10 +741,11 @@ export function ShiftView({
             <button
               type="button"
               onClick={() => {
-                onApplyBatchShifts(pendingApply, pendingPartners);
+                onApplyBatchShifts(pendingApply, pendingPartners, pendingRoster);
                 setPendingApply([]);
                 setPendingPartners({});
-                setScanMsg('Jadwal shift dan partner jaga bulan ini berhasil diisi.');
+                setPendingRoster({});
+                setScanMsg('Jadwal shift dan daftar petugas Pagi/Siang/Malam berhasil diisi.');
               }}
               className="min-h-[44px] w-full rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
             >

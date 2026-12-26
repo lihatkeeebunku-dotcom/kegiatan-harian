@@ -216,3 +216,144 @@ body {
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
+
+@keyframes weather-rain-fall {
+  0% {
+    transform: translate3d(0, -16px, 0) rotate(12deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.75;
+  }
+  85% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(-44px, 340px, 0) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes weather-cloud-drift {
+  0% {
+    transform: translate3d(-20%, 0, 0);
+  }
+  50% {
+    transform: translate3d(180%, 4px, 0);
+  }
+  100% {
+    transform: translate3d(-20%, 0, 0);
+  }
+}
+
+@keyframes weather-sun-pulse {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes weather-sun-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes weather-lightning-flash {
+  0%, 84%, 89%, 93%, 100% {
+    opacity: 0;
+  }
+  86% {
+    opacity: 0.35;
+  }
+  91% {
+    opacity: 0.18;
+  }
+}
+
+@keyframes weather-icon-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+.weather-rain-drop {
+  animation-name: weather-rain-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.weather-drizzle-drop {
+  animation-name: weather-rain-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.weather-cloud-slow {
+  animation: weather-cloud-drift 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+.weather-cloud-mid {
+  animation: weather-cloud-drift 21s ease-in-out -7s infinite;
+  will-change: transform;
+}
+
+.weather-cloud-fast {
+  animation: weather-cloud-drift 17s ease-in-out -4s infinite;
+  will-change: transform;
+}
+
+.weather-sun-pulse {
+  animation: weather-sun-pulse 5.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.weather-sun-spin {
+  animation: weather-sun-spin 26s linear infinite;
+  will-change: transform;
+}
+
+.weather-lightning {
+  animation: weather-lightning-flash 7.5s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.weather-icon-float {
+  animation: weather-icon-float 3.2s ease-in-out infinite;
+}
+
+.weather-icon-pulse {
+  animation: weather-sun-pulse 4s ease-in-out infinite;
+}
+
+@keyframes weather-star-twinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.2);
+  }
+}
+
+.weather-star {
+  animation-name: weather-star-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: opacity, transform;
+}
+
