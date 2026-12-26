@@ -17,7 +17,7 @@
   --surface-solid: #ffffff;
   --surface-soft: rgba(255, 255, 255, 0.56);
   --glass-bg: rgba(255, 255, 255, 0.66);
-  --glass-bg-strong: rgba(255, 255, 255, 0.82);
+  --glass-bg-strong: rgba(255, 255, 255, 0.94);
   --glass-border: rgba(255, 255, 255, 0.86);
   --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
   --ink: #1b223b;
@@ -52,7 +52,7 @@
   --surface-solid: #1a1e3a;
   --surface-soft: rgba(42, 48, 86, 0.56);
   --glass-bg: rgba(25, 29, 56, 0.62);
-  --glass-bg-strong: rgba(31, 36, 68, 0.78);
+  --glass-bg-strong: rgba(22, 26, 52, 0.94);
   --glass-border: rgba(255, 255, 255, 0.13);
   --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   --ink: #f2f4ff;
