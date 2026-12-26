@@ -7,6 +7,7 @@ import {
   Dumbbell,
   Home,
   LogOut,
+  MapPin,
   Menu,
   Moon,
   Sun,
@@ -70,6 +71,7 @@ import { ShiftView } from './components/ShiftView';
 import { PrayerLocationView } from './components/PrayerLocationView';
 import { WorkoutView } from './components/WorkoutView';
 import { ProgressView } from './components/ProgressView';
+import { TimelineView } from './components/TimelineView';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { useFinanceExpenses } from './hooks/useFinanceExpenses';
@@ -80,11 +82,12 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; shortLabel: string; icon: typ
   { id: 'shift', label: 'Shift Kerja', shortLabel: 'Shift', icon: CalendarDays },
   { id: 'sholat', label: 'Jadwal Sholat', shortLabel: 'Sholat', icon: Clock },
   { id: 'workout', label: 'Workout AI', shortLabel: 'Workout', icon: Dumbbell },
+  { id: 'timeline', label: 'Timeline Maps', shortLabel: 'Timeline', icon: MapPin },
   { id: 'progres', label: 'Progres & Cadangan', shortLabel: 'Progres', icon: TrendingUp },
 ];
 
 const MOBILE_PRIMARY_TABS: TabId[] = ['hari', 'tugas', 'shift', 'sholat'];
-const MOBILE_MORE_TABS: TabId[] = ['workout', 'progres'];
+const MOBILE_MORE_TABS: TabId[] = ['workout', 'timeline', 'progres'];
 
 export default function App() {
   // Theme state
@@ -116,6 +119,7 @@ export default function App() {
       param === 'shift' ||
       param === 'sholat' ||
       param === 'workout' ||
+      param === 'timeline' ||
       param === 'progres'
     ) {
       return param;
@@ -156,6 +160,13 @@ export default function App() {
   const todayIso = isoNowWithTz(loc.tz);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const financeExpenses = useFinanceExpenses();
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuota = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toasts, setToasts] = useState<InAppToast[]>([]);
@@ -953,7 +964,24 @@ export default function App() {
   const isMoreActive = MOBILE_MORE_TABS.includes(activeTab);
 
   return (
-    <div className="aurora-canvas flex min-h-screen flex-col text-[var(--ink)] lg:flex-row">
+    <div className="aurora-canvas flex min-h-screen flex-col text-[var(--ink)]">
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+      <div className="flex flex-1 flex-col lg:flex-row">
       {/* Desktop Sidebar */}
       <aside className="glass-nav hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-[var(--glass-border)]">
         <div className="px-6 py-6">
@@ -1200,6 +1228,17 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'timeline' && (
+            <TimelineView
+              selectedDate={selectedDate}
+              onChangeDate={setSelectedDate}
+              todayIso={todayIso}
+              loc={loc}
+              shifts={shifts}
+              finance={financeExpenses}
+            />
+          )}
+
           {activeTab === 'progres' && (
             <ProgressView
               todayIso={todayIso}
@@ -1227,6 +1266,7 @@ export default function App() {
             />
           )}
         </main>
+      </div>
       </div>
 
       {/* Mobile Bottom Navigation Bar — Comfortable 5-Tab Layout */}
