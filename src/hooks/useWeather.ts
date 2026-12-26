@@ -141,11 +141,14 @@ export function useWeather(lat: number, lng: number, tz: number): WeatherForecas
   return forecast;
 }
 
+export type WeatherTimePhase = 'morning' | 'day' | 'sunset' | 'night';
+
 export interface DayWeatherSummary {
   tempLabel: string;
   conditionLabel: string;
   icon: WeatherIconKind;
   isNight: boolean;
+  timePhase: WeatherTimePhase;
   rainAlertText: string;
   isRainWarning: boolean;
 }
@@ -200,12 +203,21 @@ export function buildShiftWeatherSummary(
     : localHour !== undefined
       ? localHour >= 18 || localHour < 5
       : false;
+  const timePhase: WeatherTimePhase = isNight
+    ? 'night'
+    : localHour !== undefined && localHour >= 5 && localHour < 9
+      ? 'morning'
+      : localHour !== undefined && localHour >= 16 && localHour < 18
+        ? 'sunset'
+        : 'day';
   const conditionLabel =
     isNight && meta.icon === 'sun'
       ? 'Malam cerah'
       : isNight && meta.icon === 'partly'
         ? 'Berawan malam'
-        : meta.label;
+        : timePhase === 'sunset' && meta.icon === 'sun'
+          ? 'Sore cerah'
+          : meta.label;
 
   const tempLabel = useCurrent
     ? `${forecast.current!.temp}°C`
@@ -262,6 +274,7 @@ export function buildShiftWeatherSummary(
     conditionLabel,
     icon: meta.icon,
     isNight,
+    timePhase,
     rainAlertText,
     isRainWarning,
   };

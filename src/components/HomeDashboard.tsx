@@ -55,6 +55,73 @@ import {
 } from '../hooks/useWeather';
 import { WeatherBackdrop } from './WeatherBackdrop';
 
+function getSkyCardTheme(
+  timePhase: 'morning' | 'day' | 'sunset' | 'night',
+  icon: WeatherIconKind
+): { bg: string; btn: string } {
+  if (timePhase === 'night') {
+    if (icon === 'storm') {
+      return {
+        bg: 'bg-gradient-to-br from-[#070b18] via-[#131736] to-[#241f4d] text-white border border-indigo-200/20',
+        btn: 'bg-white/18 hover:bg-white/28 text-white backdrop-blur-md',
+      };
+    }
+    if (icon === 'rain' || icon === 'drizzle') {
+      return {
+        bg: 'bg-gradient-to-br from-[#091224] via-[#13223e] to-[#1e3557] text-white border border-sky-200/20',
+        btn: 'bg-white/18 hover:bg-white/28 text-white backdrop-blur-md',
+      };
+    }
+    if (icon === 'cloud') {
+      return {
+        bg: 'bg-gradient-to-br from-[#0f1526] via-[#1c253d] to-[#2c3654] text-white border border-white/18',
+        btn: 'bg-white/18 hover:bg-white/28 text-white backdrop-blur-md',
+      };
+    }
+    // Night clear / partly cloudy
+    return {
+      bg: 'bg-gradient-to-br from-[#070d24] via-[#121d4a] to-[#222866] text-white border border-indigo-200/25',
+      btn: 'bg-white/18 hover:bg-white/28 text-white backdrop-blur-md',
+    };
+  }
+
+  if (icon === 'storm') {
+    return {
+      bg: 'bg-gradient-to-br from-[#1d273b] via-[#2f3c5a] to-[#454f75] text-white border border-white/20',
+      btn: 'bg-white/20 hover:bg-white/30 text-white backdrop-blur-md',
+    };
+  }
+  if (icon === 'rain' || icon === 'drizzle') {
+    return {
+      bg: 'bg-gradient-to-br from-[#273f57] via-[#3b5a78] to-[#52789a] text-white border border-white/25',
+      btn: 'bg-white/22 hover:bg-white/32 text-white backdrop-blur-md',
+    };
+  }
+  if (icon === 'cloud') {
+    return {
+      bg: 'bg-gradient-to-br from-[#435b78] via-[#5d7796] to-[#7c97b5] text-white border border-white/30',
+      btn: 'bg-white/22 hover:bg-white/34 text-white backdrop-blur-md',
+    };
+  }
+  if (timePhase === 'morning') {
+    return {
+      bg: 'bg-gradient-to-br from-[#f97352] via-[#fb9c64] to-[#4ea8de] text-white border border-white/35',
+      btn: 'bg-white/24 hover:bg-white/34 text-white backdrop-blur-md',
+    };
+  }
+  if (timePhase === 'sunset') {
+    return {
+      bg: 'bg-gradient-to-br from-[#e0635a] via-[#bc5283] to-[#3b397f] text-white border border-white/30',
+      btn: 'bg-white/22 hover:bg-white/34 text-white backdrop-blur-md',
+    };
+  }
+  // Bright daytime clear / partly cloudy
+  return {
+    bg: 'bg-gradient-to-br from-[#1c8ce8] via-[#35a9f5] to-[#5ec4fc] text-white border border-white/40',
+    btn: 'bg-white/24 hover:bg-white/36 text-white backdrop-blur-md',
+  };
+}
+
 const SHIFT_GLASS_THEME: Record<
   ShiftCode,
   { bg: string; orb1: string; orb2: string; btn: string; mood: string }
@@ -307,7 +374,10 @@ export function HomeDashboard({
     storm: CloudLightning,
   };
   const WeatherIcon = weatherSummary ? weatherIconMap[weatherSummary.icon] : Cloud;
-  const isLightShiftCard = shiftToday === 'S' || shiftToday === 'L';
+  const activeSkyTheme = weatherSummary
+    ? getSkyCardTheme(weatherSummary.timePhase, weatherSummary.icon)
+    : null;
+  const isLightShiftCard = !activeSkyTheme && (shiftToday === 'S' || shiftToday === 'L');
 
   const priorityTasks = useMemo(() => {
     return tasks
@@ -408,21 +478,26 @@ export function HomeDashboard({
     <section
       aria-label="Widget Shift Kerja"
       style={{ animationDelay: '40ms' }}
-      className={`dash-enter dash-hero relative flex flex-1 flex-col justify-between overflow-hidden rounded-[28px] ${pad} min-h-[248px] ${shiftTheme.bg}`}
+      className={`dash-enter dash-hero relative flex flex-1 flex-col justify-between overflow-hidden rounded-[28px] transition-colors duration-700 ${pad} min-h-[248px] ${
+        activeSkyTheme ? activeSkyTheme.bg : shiftTheme.bg
+      }`}
     >
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full blur-2xl ${shiftTheme.orb1}`}
-      />
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute -bottom-14 -left-10 h-44 w-44 rounded-full blur-2xl ${shiftTheme.orb2}`}
-      />
+      {!activeSkyTheme && (
+        <>
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full blur-2xl ${shiftTheme.orb1}`}
+          />
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute -bottom-14 -left-10 h-44 w-44 rounded-full blur-2xl ${shiftTheme.orb2}`}
+          />
+        </>
+      )}
       {weatherSummary && (
         <WeatherBackdrop
           icon={weatherSummary.icon}
-          isLight={isLightShiftCard}
-          isNight={weatherSummary.isNight}
+          timePhase={weatherSummary.timePhase}
         />
       )}
 
@@ -525,7 +600,9 @@ export function HomeDashboard({
         <button
           type="button"
           onClick={() => onNavigate('shift')}
-          className={`dash-spring inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-2xl px-3.5 text-xs font-bold whitespace-nowrap active:scale-95 ${shiftTheme.btn}`}
+          className={`dash-spring inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-2xl px-3.5 text-xs font-bold whitespace-nowrap active:scale-95 ${
+            activeSkyTheme ? activeSkyTheme.btn : shiftTheme.btn
+          }`}
         >
           <span>Atur Shift</span>
           <ArrowRight className="h-3.5 w-3.5" />
