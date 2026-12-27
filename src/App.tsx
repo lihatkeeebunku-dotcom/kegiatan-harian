@@ -812,11 +812,12 @@ export default function App() {
   // Backup Export / Import
   const handleExportBackup = () => {
     const payload = {
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       loc,
       shifts,
       shiftPartners,
+      shiftRoster,
       shiftHours,
       prayerAlerts,
       tasks,
@@ -862,6 +863,11 @@ export default function App() {
       setShiftPartners(next);
       saveLocal('jaga_shift_partners', next);
       statePatch.shiftPartners = next;
+    }
+    if (data.shiftRoster && typeof data.shiftRoster === 'object') {
+      const next = data.shiftRoster as ShiftRosterMap;
+      setShiftRoster(next);
+      saveShiftRoster(next);
     }
     if (data.shiftHours && typeof data.shiftHours === 'object') {
       const next = data.shiftHours as ShiftHoursMap;
@@ -1180,6 +1186,8 @@ export default function App() {
                 saveShiftRoster(next);
               }}
               onApplyBatchShifts={handleApplyBatchShifts}
+              tasks={tasks}
+              tz={loc.tz}
               todayIso={todayIso}
             />
           )}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BedDouble,
   Bell,
   CalendarDays,
   Check,
@@ -11,9 +12,9 @@ import {
   Shield,
   Trophy,
 } from 'lucide-react';
-import type { DailyTask, ShiftCode } from '../types';
+import type { DailyTask, ShiftCode, ShiftHoursMap } from '../types';
 import { SHIFT_NAMES, shiftDateDays, uid } from '../lib/storage';
-import { useInterLiveSchedule } from '../hooks/useFootball';
+import { getSleepRestAdviceForMatch, useInterLiveSchedule } from '../hooks/useFootball';
 
 interface InterFixture {
   id: string;
@@ -226,6 +227,7 @@ function getShiftTagStyle(code: ShiftCode): string {
 
 interface InterScheduleCardProps {
   shifts: Record<string, ShiftCode>;
+  shiftHours?: ShiftHoursMap;
   tz?: number;
   tasks?: DailyTask[];
   onAddTask?: (task: DailyTask) => void;
@@ -235,6 +237,7 @@ interface InterScheduleCardProps {
 
 export function InterScheduleCard({
   shifts,
+  shiftHours,
   tz = 7,
   tasks = [],
   onAddTask,
@@ -310,6 +313,9 @@ export function InterScheduleCard({
   const visibleRest = expanded ? restMatches : restMatches.slice(0, compact ? 2 : 3);
   const nextShift = nextMatch ? shifts[nextMatch.dateWib] || '' : '';
   const nextClash = nextMatch ? getShiftClashNote(nextMatch, shifts) : '';
+  const nextSleepAdvice = nextMatch
+    ? getSleepRestAdviceForMatch(nextMatch.dateWib, nextMatch.timeWib, shifts, shiftHours)
+    : null;
   const nextReminded = nextMatch ? remindedIds.has(nextMatch.id) : false;
 
   return (
@@ -444,6 +450,21 @@ export function InterScheduleCard({
                   )}
                 </button>
               )}
+            </div>
+          )}
+          {nextSleepAdvice && (
+            <div
+              className={`mt-3 flex items-start gap-2 rounded-xl px-3 py-2 text-[11px] leading-snug ${
+                nextSleepAdvice.severity === 'warn'
+                  ? 'bg-amber-400/18 text-amber-100 ring-1 ring-amber-300/30'
+                  : 'bg-white/12 text-sky-100'
+              }`}
+            >
+              <BedDouble className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <div>
+                <p className="font-bold">{nextSleepAdvice.headline}</p>
+                <p className="opacity-90">{nextSleepAdvice.tip}</p>
+              </div>
             </div>
           )}
         </div>

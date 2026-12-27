@@ -1,16 +1,25 @@
 import { useMemo, useState } from 'react';
 import {
+  CalendarPlus,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
+  Link2,
   Plus,
+  Search,
   Users,
   X,
 } from 'lucide-react';
-import type { ShiftCode, ShiftHoursMap } from '../types';
+import type { DailyTask, ShiftCode, ShiftHoursMap } from '../types';
+import { buildMonthlyShiftIcs, downloadIcsFile } from '../lib/ics';
+import {
+  extractSpreadsheetId,
+  loadHandoverSheetId,
+  saveHandoverSheetId,
+} from '../hooks/usePatientCount';
 import {
   computeMonthlyWorkRecap,
   dateKey,
@@ -57,6 +66,8 @@ interface ShiftViewProps {
     partnersMap?: Record<string, string[]>,
     rosterMap?: ShiftRosterMap
   ) => void;
+  tasks?: DailyTask[];
+  tz?: number;
   todayIso: string;
 }
 
@@ -84,12 +95,21 @@ export function ShiftView({
   onChangeShiftPartners,
   onUpdateShiftRoster,
   onApplyBatchShifts,
+  tasks = [],
+  tz = 7,
   todayIso,
 }: ShiftViewProps) {
   const now = new Date();
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayIso);
+  const [colleagueQuery, setColleagueQuery] = useState('');
+  const [exportedIcsMsg, setExportedIcsMsg] = useState('');
+  const [handoverLinkInput, setHandoverLinkInput] = useState(() => {
+    const id = loadHandoverSheetId();
+    return id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '';
+  });
+  const [handoverMsg, setHandoverMsg] = useState('');
   const [rosterInputs, setRosterInputs] = useState<{ P: string; S: string; M: string }>({
     P: '',
     S: '',
@@ -125,6 +145,76 @@ export function ShiftView({
     [shifts, shiftHours, viewMonthKey]
   );
   const shiftStats = monthlyRecap.counts;
+
+  const savedMyNameLower = String(loadLocal('jaga_nama', '') || '')
+    .trim()
+    .toLowerCase();
+
+  // Unique colleagues present in the visible month's roster / partner map
+  const monthColleagues = useMemo(() => {
+    const counts = new Map<string, { name: string; total: number }>();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = dateKey(viewYear, viewMonth, d);
+      const code = shifts[key] || '';
+      const roster = resolveDayRoster(shiftRoster, key, code, shiftPartners[key] || []);
+      const seenDay = new Set<string>();
+      for (const s of ['P', 'S', 'M'] as const) {
+        for (const nm of roster[s]) {
+          const clean = nm.trim();
+          const low = clean.toLowerCase();
+          if (!clean || low === savedMyNameLower || seenDay.has(low)) continue;
+          seenDay.add(low);
+          const cur = counts.get(low);
+          counts.set(low, { name: cur?.name || clean, total: (cur?.total || 0) + 1 });
+        }
+      }
+    }
+    return Array.from(counts.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+  }, [daysInMonth, viewYear, viewMonth, shifts, shiftRoster, shiftPartners, savedMyNameLower]);
+
+  const queryNorm = colleagueQuery.trim().toLowerCase();
+  const colleagueMatchInfo = useMemo(() => {
+    const byDate = new Map<string, { shifts: Array<'P' | 'S' | 'M'>; sharedWithMe: boolean }>();
+    if (!queryNorm) return { byDate, totalDays: 0, sharedDays: 0 };
+    let totalDays = 0;
+    let sharedDays = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = dateKey(viewYear, viewMonth, d);
+      const myCode = shifts[key] || '';
+      const roster = resolveDayRoster(shiftRoster, key, myCode, shiftPartners[key] || []);
+      const hitShifts: Array<'P' | 'S' | 'M'> = [];
+      for (const s of ['P', 'S', 'M'] as const) {
+        if (roster[s].some((nm) => nm.toLowerCase().includes(queryNorm))) {
+          hitShifts.push(s);
+        }
+      }
+      if (hitShifts.length > 0) {
+        const sharedWithMe =
+          (myCode === 'P' || myCode === 'S' || myCode === 'M') && hitShifts.includes(myCode);
+        byDate.set(key, { shifts: hitShifts, sharedWithMe });
+        totalDays++;
+        if (sharedWithMe) sharedDays++;
+      }
+    }
+    return { byDate, totalDays, sharedDays };
+  }, [queryNorm, daysInMonth, viewYear, viewMonth, shifts, shiftRoster, shiftPartners]);
+
+  const handleExportIcs = () => {
+    const { content, eventCount } = buildMonthlyShiftIcs({
+      monthKey: viewMonthKey,
+      shifts,
+      shiftHours,
+      tasks,
+      tz,
+    });
+    if (eventCount === 0) {
+      setExportedIcsMsg('Belum ada jadwal di bulan ini.');
+    } else {
+      downloadIcsFile(`jadwal-shift-${viewMonthKey}.ics`, content);
+      setExportedIcsMsg(`${eventCount} acara diekspor`);
+    }
+    window.setTimeout(() => setExportedIcsMsg(''), 2800);
+  };
 
   const updateTargetHours = (value: number) => {
     const clean = Number.isFinite(value) && value > 0 ? Math.min(400, Math.round(value)) : 0;
@@ -312,7 +402,6 @@ export function ShiftView({
   const selectedCode: ShiftCode = shifts[selectedDate] || '';
   const selectedPartners = shiftPartners[selectedDate] || [];
   const savedMyName = String(loadLocal('jaga_nama', '') || '').trim();
-  const savedMyNameLower = savedMyName.toLowerCase();
   const selectedDayRoster = useMemo(
     () => resolveDayRoster(shiftRoster, selectedDate, selectedCode, selectedPartners),
     [shiftRoster, selectedDate, selectedCode, selectedPartners]
@@ -374,18 +463,32 @@ export function ShiftView({
             mendeteksi partner otomatis yang satu shift dengan Anda.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowHoursEditor((v) => !v)}
-          className={`flex min-h-[42px] items-center gap-2 self-start rounded-xl px-3.5 text-xs font-semibold transition-colors whitespace-nowrap sm:self-auto ${
-            showHoursEditor
-              ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-              : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-soft)]'
-          }`}
-        >
-          <Clock className="h-4 w-4" />
-          <span>Atur Jam Shift</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportIcs}
+            className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-soft)] whitespace-nowrap"
+          >
+            {exportedIcsMsg ? (
+              <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />
+            ) : (
+              <CalendarPlus className="h-4 w-4 text-[var(--accent)]" />
+            )}
+            <span>{exportedIcsMsg || 'Ekspor .ics'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowHoursEditor((v) => !v)}
+            className={`flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              showHoursEditor
+                ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-soft)]'
+            }`}
+          >
+            <Clock className="h-4 w-4" />
+            <span>Atur Jam Shift</span>
+          </button>
+        </div>
       </div>
 
       {/* Custom Shift Hours Editor */}
@@ -435,6 +538,53 @@ export function ShiftView({
               );
             })}
           </div>
+
+          <div className="border-t border-[var(--line)] pt-4 space-y-2">
+            <div className="flex items-center gap-2">
+              <Link2 className="h-4 w-4 text-[var(--accent)]" />
+              <h3 className="text-xs font-bold text-[var(--ink)]">
+                Link Spreadsheet Operan Jaga (Jumlah Pasien Saja)
+              </h3>
+            </div>
+            <p className="text-[11px] text-[var(--muted)]">
+              Sistem hanya membaca jumlah pasien di server dan membuang seluruh nama/identitas
+              sebelum tampil di widget Shift.
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="url"
+                value={handoverLinkInput}
+                onChange={(e) => setHandoverLinkInput(e.target.value)}
+                placeholder="Tempel link Google Sheets operan jaga (kosongkan untuk matikan)"
+                className="min-h-[38px] min-w-0 flex-1 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 text-xs text-[var(--ink)] placeholder:text-[var(--muted)]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = handoverLinkInput.trim();
+                  if (!trimmed) {
+                    saveHandoverSheetId('');
+                    setHandoverMsg('Sinkronisasi jumlah pasien dimatikan.');
+                  } else if (!extractSpreadsheetId(trimmed)) {
+                    setHandoverMsg('Link spreadsheet tidak dikenali.');
+                  } else {
+                    const id = saveHandoverSheetId(trimmed);
+                    setHandoverLinkInput(`https://docs.google.com/spreadsheets/d/${id}/edit`);
+                    setHandoverMsg('Link disimpan. Buka Beranda untuk memuat jumlah pasien.');
+                  }
+                  window.setTimeout(() => setHandoverMsg(''), 3500);
+                }}
+                className="min-h-[38px] rounded-xl bg-[var(--accent)] px-4 text-xs font-bold text-[var(--on-accent)] hover:bg-[var(--accent-hover)] whitespace-nowrap"
+              >
+                Simpan Link
+              </button>
+            </div>
+            {handoverMsg && (
+              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                {handoverMsg}
+              </p>
+            )}
+          </div>
         </section>
       )}
 
@@ -460,6 +610,59 @@ export function ShiftView({
             </button>
           </div>
 
+          {/* Colleague search / highlight */}
+          {monthColleagues.length > 0 && (
+            <div className="mt-4 space-y-2 rounded-2xl bg-[var(--bg)] p-3">
+              <div className="flex items-center gap-2">
+                <Search className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                <input
+                  type="text"
+                  value={colleagueQuery}
+                  onChange={(e) => setColleagueQuery(e.target.value)}
+                  placeholder="Cari nama rekan untuk sorot hari jaga bareng…"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none"
+                />
+                {colleagueQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setColleagueQuery('')}
+                    aria-label="Hapus pencarian rekan"
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {monthColleagues.slice(0, 10).map((col) => {
+                  const active = queryNorm === col.name.toLowerCase();
+                  return (
+                    <button
+                      key={col.name}
+                      type="button"
+                      onClick={() => setColleagueQuery(active ? '' : col.name)}
+                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-soft)]'
+                      }`}
+                    >
+                      {col.name} ({col.total})
+                    </button>
+                  );
+                })}
+              </div>
+              {queryNorm && (
+                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  Ditemukan {colleagueMatchInfo.totalDays} hari dinas
+                  {colleagueMatchInfo.sharedDays > 0
+                    ? ` · ${colleagueMatchInfo.sharedDays} hari satu shift dengan Anda`
+                    : ''}
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="mt-4 grid grid-cols-7 gap-1.5 text-center">
             {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((dayName) => (
               <span key={dayName} className="py-1 text-xs font-semibold text-[var(--muted)]">
@@ -478,6 +681,8 @@ export function ShiftView({
               const partners = shiftPartners[key] || [];
               const dayRoster = resolveDayRoster(shiftRoster, key, code, partners);
               const totalPeople = dayRoster.P.length + dayRoster.S.length + dayRoster.M.length;
+              const colHit = colleagueMatchInfo.byDate.get(key);
+              const isDimmedBySearch = Boolean(queryNorm) && !colHit;
               const tooltipParts = [key];
               if (code) tooltipParts.push(`Shift ${SHIFT_NAMES[code]}`);
               if (dayRoster.P.length > 0) tooltipParts.push(`P: ${dayRoster.P.join(', ')}`);
@@ -490,20 +695,35 @@ export function ShiftView({
                   type="button"
                   title={tooltipParts.join(' · ')}
                   onClick={() => setSelectedDate(key)}
-                  className={`relative flex min-h-[58px] flex-col items-center justify-center rounded-xl text-xs font-bold transition-transform active:scale-95 tabular-nums ${
+                  className={`relative flex min-h-[58px] flex-col items-center justify-center rounded-xl text-xs font-bold transition-all active:scale-95 tabular-nums ${
                     SHIFT_CELL_CLASS[code]
                   } ${
-                    isSelected
-                      ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]'
-                      : isToday
-                      ? 'ring-1 ring-[var(--accent)]/60'
-                      : ''
+                    isDimmedBySearch ? 'opacity-35' : ''
+                  } ${
+                    colHit?.sharedWithMe
+                      ? 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-[var(--surface)]'
+                      : colHit
+                        ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-[var(--surface)]'
+                        : isSelected
+                          ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]'
+                          : isToday
+                            ? 'ring-1 ring-[var(--accent)]/60'
+                            : ''
                   }`}
                 >
                   <span>{d}</span>
                   <span className="mt-0.5 text-[11px] font-extrabold opacity-90">
                     {code || '·'}
                   </span>
+                  {colHit && (
+                    <span
+                      className={`absolute top-1 right-1 rounded px-1 text-[8px] font-extrabold text-white ${
+                        colHit.sharedWithMe ? 'bg-emerald-600' : 'bg-amber-500'
+                      }`}
+                    >
+                      {colHit.shifts.join('/')}
+                    </span>
+                  )}
                   {totalPeople > 0 && (
                     <span
                       className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 text-[9px] font-semibold opacity-80"

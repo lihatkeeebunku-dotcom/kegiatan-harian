@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { shiftDateDays } from '../lib/storage';
-import type { ShiftCode } from '../types';
+import type { ShiftCode, ShiftHoursMap } from '../types';
 
 export interface LeagueDef {
   slug: string;
@@ -40,7 +40,8 @@ export interface FootballMatch {
 
 interface EspnCompetitor {
   homeAway?: string;
-  score?: string;
+  score?: string | { value?: number; displayValue?: string };
+  winner?: boolean;
   team?: {
     id?: string;
     shortDisplayName?: string;
@@ -67,8 +68,22 @@ interface EspnEvent {
   };
   competitions?: Array<{
     venue?: { fullName?: string };
+    status?: {
+      type?: {
+        state?: string;
+        shortDetail?: string;
+      };
+    };
     competitors?: EspnCompetitor[];
   }>;
+}
+
+function readScoreValue(score: EspnCompetitor['score']): string | undefined {
+  if (score === undefined || score === null) return undefined;
+  if (typeof score === 'string') return score;
+  if (typeof score.displayValue === 'string') return score.displayValue;
+  if (typeof score.value === 'number') return String(score.value);
+  return undefined;
 }
 
 function toLocalDateTime(utcIso: string, tz: number): { date: string; time: string; ms: number } {
@@ -109,7 +124,7 @@ function parseEspnEvent(
   const dt = toLocalDateTime(ev.date, tz);
   if (!dt.date) return null;
 
-  const rawState = ev.status?.type?.state || 'pre';
+  const rawState = ev.status?.type?.state || comp?.status?.type?.state || 'pre';
   const state: 'pre' | 'in' | 'post' =
     rawState === 'in' || rawState === 'post' ? rawState : 'pre';
 
@@ -126,10 +141,10 @@ function parseEspnEvent(
     awayTeam: awayName,
     homeLogo: home.team.logo || home.team.logos?.[0]?.href,
     awayLogo: away.team.logo || away.team.logos?.[0]?.href,
-    homeScore: home.score,
-    awayScore: away.score,
+    homeScore: readScoreValue(home.score),
+    awayScore: readScoreValue(away.score),
     state,
-    statusDetail: ev.status?.type?.shortDetail || '',
+    statusDetail: ev.status?.type?.shortDetail || comp?.status?.type?.shortDetail || '',
     venue: comp?.venue?.fullName || '',
     isInter: isInterTeam(homeName, home.team.id) || isInterTeam(awayName, away.team.id),
   };
@@ -346,4 +361,348 @@ export function shiftMatchReminderTime(
     date: total >= 1440 ? shiftDateDays(dateIso, 1) : dateIso,
     time: `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`,
   };
+}
+
+export interface StandingRow {
+  teamId: string;
+  teamName: string;
+  logo?: string;
+  rank: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  gf: number;
+  ga: number;
+  gd: string;
+  points: number;
+  noteColor?: string;
+  noteDesc?: string;
+  isInter: boolean;
+}
+
+const STANDINGS_CACHE_PREFIX = 'jaga_football_standings_v1_';
+const STANDINGS_CACHE_TTL = 20 * 60 * 1000;
+
+export function useFootballStandings(leagueSlug: string) {
+  const [rows, setRows] = useState<StandingRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    const cacheKey = `${STANDINGS_CACHE_PREFIX}${leagueSlug}`;
+    if (reloadTick === 0) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null') as {
+          savedAt: number;
+          data: StandingRow[];
+        } | null;
+        if (
+          cached &&
+          Date.now() - cached.savedAt < STANDINGS_CACHE_TTL &&
+          Array.isArray(cached.data) &&
+          cached.data.length > 0
+        ) {
+          setRows(cached.data);
+          setLoading(false);
+          setError('');
+          return;
+        }
+      } catch {
+        // Ignore cache error
+      }
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+
+    fetch(`https://site.api.espn.com/apis/v2/sports/soccer/${leagueSlug}/standings`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Standings fetch failed'))))
+      .then((json: {
+        children?: Array<{
+          standings?: {
+            entries?: Array<{
+              team?: {
+                id?: string;
+                shortDisplayName?: string;
+                displayName?: string;
+                logos?: Array<{ href?: string }>;
+              };
+              note?: { color?: string; description?: string };
+              stats?: Array<{ abbreviation?: string; value?: number; displayValue?: string }>;
+            }>;
+          };
+        }>;
+      }) => {
+        if (!active) return;
+        const entries = json.children?.[0]?.standings?.entries || [];
+        const parsed: StandingRow[] = entries.map((e, idx) => {
+          const statMap = new Map<string, { value?: number; displayValue?: string }>();
+          for (const s of e.stats || []) {
+            if (s.abbreviation) statMap.set(s.abbreviation, s);
+          }
+          const name = e.team?.shortDisplayName || e.team?.displayName || 'Klub';
+          const num = (k: string, fallback = 0) =>
+            Number(statMap.get(k)?.value ?? statMap.get(k)?.displayValue ?? fallback) || 0;
+          return {
+            teamId: e.team?.id || `${idx}`,
+            teamName: name,
+            logo: e.team?.logos?.[0]?.href,
+            rank: num('R', idx + 1) || idx + 1,
+            played: num('GP'),
+            won: num('W'),
+            drawn: num('D'),
+            lost: num('L'),
+            gf: num('F'),
+            ga: num('A'),
+            gd: statMap.get('GD')?.displayValue || '0',
+            points: num('P'),
+            noteColor: e.note?.color,
+            noteDesc: e.note?.description,
+            isInter: isInterTeam(name, e.team?.id),
+          };
+        });
+        parsed.sort((a, b) => a.rank - b.rank || b.points - a.points);
+        setRows(parsed);
+        setLoading(false);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data: parsed }));
+        } catch {
+          // Ignore quota errors
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setError('Klasemen sedang tidak tersedia. Periksa koneksi internet Anda.');
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [leagueSlug, reloadTick]);
+
+  return { rows, loading, error, reload: () => setReloadTick((t) => t + 1) };
+}
+
+const INTER_RECENT_CACHE_KEY = 'jaga_inter_recent_v1';
+
+export function useInterRecentResults(tz = 7) {
+  const [results, setResults] = useState<FootballMatch[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    if (reloadTick === 0) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(INTER_RECENT_CACHE_KEY) || 'null') as {
+          savedAt: number;
+          tz: number;
+          data: FootballMatch[];
+        } | null;
+        if (
+          cached &&
+          cached.tz === tz &&
+          Date.now() - cached.savedAt < STANDINGS_CACHE_TTL &&
+          Array.isArray(cached.data) &&
+          cached.data.length > 0
+        ) {
+          setResults(cached.data);
+          setLoading(false);
+          return;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+
+    fetch('https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/teams/110/schedule', {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Recent fetch failed'))))
+      .then((json: { events?: EspnEvent[] }) => {
+        if (!active) return;
+        const done: FootballMatch[] = [];
+        for (const ev of json.events || []) {
+          const parsed = parseEspnEvent(ev, 'ita.1', 'Serie A', tz);
+          if (parsed && parsed.state === 'post') done.push(parsed);
+        }
+        done.sort((a, b) => b.timestampMs - a.timestampMs);
+        const top5 = done.slice(0, 5);
+        setResults(top5);
+        setLoading(false);
+        try {
+          localStorage.setItem(
+            INTER_RECENT_CACHE_KEY,
+            JSON.stringify({ savedAt: Date.now(), tz, data: top5 })
+          );
+        } catch {
+          // Ignore
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setError('Gagal memuat hasil 5 laga terakhir Inter Milan.');
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [tz, reloadTick]);
+
+  return { results, loading, error, reload: () => setReloadTick((t) => t + 1) };
+}
+
+export interface MatchKeyMoment {
+  minute: string;
+  player: string;
+  teamName: string;
+  kind: 'goal' | 'penalty' | 'own-goal' | 'red' | 'yellow';
+}
+
+const summaryMemoryCache = new Map<string, MatchKeyMoment[]>();
+
+export async function fetchMatchKeyMoments(
+  leagueSlug: string,
+  eventId: string
+): Promise<MatchKeyMoment[]> {
+  const key = `${leagueSlug}:${eventId}`;
+  const hit = summaryMemoryCache.get(key);
+  if (hit) return hit;
+
+  const res = await fetch(
+    `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueSlug}/summary?event=${encodeURIComponent(eventId)}`
+  );
+  if (!res.ok) return [];
+  const json = (await res.json()) as {
+    header?: {
+      competitions?: Array<{
+        details?: Array<{
+          clock?: { displayValue?: string };
+          scoringPlay?: boolean;
+          penaltyKick?: boolean;
+          ownGoal?: boolean;
+          redCard?: boolean;
+          yellowCard?: boolean;
+          team?: { shortDisplayName?: string; displayName?: string; abbreviation?: string };
+          participants?: Array<{
+            athlete?: { shortName?: string; displayName?: string };
+          }>;
+        }>;
+      }>;
+    };
+  };
+
+  const rawDetails = json.header?.competitions?.[0]?.details || [];
+  const moments: MatchKeyMoment[] = [];
+  for (const d of rawDetails) {
+    if (!d.scoringPlay && !d.redCard) continue;
+    const player =
+      d.participants?.[0]?.athlete?.shortName ||
+      d.participants?.[0]?.athlete?.displayName ||
+      'Pemain';
+    const teamName =
+      d.team?.abbreviation || d.team?.shortDisplayName || d.team?.displayName || '';
+    const kind: MatchKeyMoment['kind'] = d.redCard
+      ? 'red'
+      : d.ownGoal
+        ? 'own-goal'
+        : d.penaltyKick
+          ? 'penalty'
+          : 'goal';
+    moments.push({
+      minute: d.clock?.displayValue || '',
+      player,
+      teamName,
+      kind,
+    });
+  }
+
+  summaryMemoryCache.set(key, moments);
+  return moments;
+}
+
+export interface SleepRestAdvice {
+  severity: 'warn' | 'info';
+  headline: string;
+  tip: string;
+}
+
+/**
+ * Generates an automatic rest/sleep recommendation when an Inter match plays
+ * late at night or early morning relative to Pagi / Malam shifts.
+ */
+export function getSleepRestAdviceForMatch(
+  dateIso: string,
+  timeHHMM: string,
+  shifts: Record<string, ShiftCode>,
+  shiftHours?: ShiftHoursMap
+): SleepRestAdvice | null {
+  if (!timeHHMM) return null;
+  const [hh, mm] = timeHHMM.split(':').map(Number);
+  const kickMin = (hh || 0) * 60 + (mm || 0);
+  const sameDayShift = shifts[dateIso] || '';
+  const prevDayShift = shifts[shiftDateDays(dateIso, -1)] || '';
+  const nextDayShift = shifts[shiftDateDays(dateIso, 1)] || '';
+  const pagiStart = shiftHours?.P?.start || '07:00';
+
+  // Early-morning kickoff (00:00–05:30) before Pagi shift on the same day
+  if (kickMin <= 330 && sameDayShift === 'P') {
+    const finishTime = shiftMatchReminderTime(dateIso, timeHHMM, 115).time;
+    return {
+      severity: 'warn',
+      headline: `Laga dini hari sebelum Shift Pagi (${pagiStart})`,
+      tip: `Usai laga ~${finishTime}, waktu tidur tersisa terbatas. Tidur lebih awal malam ini atau power nap 20 menit setelah subuh.`,
+    };
+  }
+
+  // Late-night kickoff (22:30–23:59) before Pagi shift next day
+  if (kickMin >= 1350 && nextDayShift === 'P') {
+    const finish = shiftMatchReminderTime(dateIso, timeHHMM, 115).time;
+    return {
+      severity: 'warn',
+      headline: `Laga larut sebelum besok Shift Pagi (${pagiStart})`,
+      tip: `Pertandingan selesai ~${finish}. Sempatkan tidur sore 60–90 menit biar tetap segar besok pagi.`,
+    };
+  }
+
+  // Early-morning kickoff while on night shift starting previous evening
+  if (kickMin <= 420 && prevDayShift === 'M') {
+    return {
+      severity: 'info',
+      headline: 'Bertepatan dengan akhir Shift Malam',
+      tip: 'Cek skor santai saat jeda dinas; langsung tidur pagi minimal 6 jam begitu pulang.',
+    };
+  }
+
+  // Early-morning kickoff on Libur / Siang — still good to mention nap advice
+  if (kickMin <= 330 && (sameDayShift === 'L' || sameDayShift === 'S')) {
+    return {
+      severity: 'info',
+      headline:
+        sameDayShift === 'S'
+          ? 'Aman untuk Shift Siang'
+          : 'Aman karena hari Libur',
+      tip:
+        sameDayShift === 'S'
+          ? 'Setelah nonton dini hari, kamu masih bisa tidur pagi sebelum berangkat dinas siang.'
+          : 'Bisa nobar lebih santai — cukup pastikan tetap istirahat cukup sesudahnya.',
+    };
+  }
+
+  return null;
 }

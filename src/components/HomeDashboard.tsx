@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  BedDouble,
   Bell,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Cloud,
   CloudDrizzle,
   CloudLightning,
@@ -18,6 +22,7 @@ import {
   MapPin,
   Moon,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -50,9 +55,12 @@ import { WellnessCard } from './WellnessCard';
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
 import {
   buildShiftWeatherSummary,
+  getNextHourlySlots,
   useWeather,
   type WeatherIconKind,
 } from '../hooks/useWeather';
+import { getSleepRestAdviceForMatch, useInterLiveSchedule } from '../hooks/useFootball';
+import { usePatientCount } from '../hooks/usePatientCount';
 import { WeatherBackdrop } from './WeatherBackdrop';
 
 function getSkyCardTheme(
@@ -306,6 +314,7 @@ export function HomeDashboard({
   onNavigate,
 }: HomeDashboardProps) {
   const [showWidgetEditor, setShowWidgetEditor] = useState(false);
+  const [showHourlyWeather, setShowHourlyWeather] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -367,6 +376,7 @@ export function HomeDashboard({
   }, [shiftHours, shiftToday]);
 
   const weatherForecast = useWeather(lat, lng, tz);
+  const patientCount = usePatientCount(selectedDate);
   const weatherSummary = useMemo(
     () =>
       buildShiftWeatherSummary(
@@ -388,6 +398,24 @@ export function HomeDashboard({
     rain: CloudRain,
     storm: CloudLightning,
   };
+  const hourlySlots = useMemo(
+    () => getNextHourlySlots(weatherForecast, selectedDate, isViewingToday ? hour : 6, 12),
+    [weatherForecast, selectedDate, isViewingToday, hour]
+  );
+  const liveInterMatches = useInterLiveSchedule(tz);
+  const interSleepAlert = useMemo(() => {
+    if (!liveInterMatches || liveInterMatches.length === 0) return null;
+    const now = Date.now();
+    const soon = liveInterMatches.find(
+      (m) => m.timestampMs >= now - 1800_000 && m.timestampMs <= now + 36 * 3600_000
+    );
+    if (!soon) return null;
+    const advice = getSleepRestAdviceForMatch(soon.localDate, soon.localTime, shifts, shiftHours);
+    if (!advice || advice.severity !== 'warn') return null;
+    const opp =
+      soon.homeTeam.toLowerCase().includes('inter') ? soon.awayTeam : soon.homeTeam;
+    return { opp, time: soon.localTime, ...advice };
+  }, [liveInterMatches, shifts, shiftHours]);
   const WeatherIcon = weatherSummary ? weatherIconMap[weatherSummary.icon] : Cloud;
   const activeSkyTheme = weatherSummary
     ? getSkyCardTheme(weatherSummary.timePhase, weatherSummary.icon)
@@ -580,6 +608,43 @@ export function HomeDashboard({
             </div>
           )
         )}
+
+        {patientCount.enabled && patientCount.data && patientCount.data.patientCount !== null && (
+          <div
+            className={`mt-2.5 flex items-center justify-between gap-2 rounded-2xl px-3 py-2 backdrop-blur-md ring-1 ${
+              isLightShiftCard
+                ? 'bg-white/45 ring-white/60'
+                : 'bg-white/14 ring-white/22'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Activity className="h-4 w-4 shrink-0" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-xs font-extrabold tabular-nums">
+                  Jumlah pasien: {patientCount.data.patientCount}
+                </p>
+                {(patientCount.data.shiftFilled.P > 0 ||
+                  patientCount.data.shiftFilled.S > 0 ||
+                  patientCount.data.shiftFilled.M > 0) && (
+                  <p className="text-[10px] font-medium opacity-80 tabular-nums">
+                    Terisi operan · P:{patientCount.data.shiftFilled.P} · S:
+                    {patientCount.data.shiftFilled.S} · M:{patientCount.data.shiftFilled.M}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={patientCount.reload}
+              disabled={patientCount.loading}
+              aria-label="Segarkan jumlah pasien"
+              title="Segarkan jumlah pasien (hanya angka, tanpa identitas)"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/16 hover:bg-white/28 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${patientCount.loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        )}
         {weatherSummary && (
           <div
             className={`mt-3.5 rounded-2xl px-3 py-2.5 backdrop-blur-md ring-1 ${
@@ -588,32 +653,97 @@ export function HomeDashboard({
                 : 'bg-white/15 ring-white/25'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <WeatherIcon
-                  className={`h-4 w-4 shrink-0 ${
-                    weatherSummary.icon === 'sun' ? 'weather-icon-pulse' : 'weather-icon-float'
-                  }`}
-                />
-                <span className="truncate text-xs font-bold">
-                  {weatherSummary.conditionLabel}
-                </span>
-                {locationLabel && (
-                  <span className="truncate text-[11px] opacity-75">· {locationLabel}</span>
-                )}
-              </div>
-              <b className="shrink-0 font-mono text-xs font-extrabold tabular-nums">
-                {weatherSummary.tempLabel}
-              </b>
-            </div>
-            <p
-              className={`mt-1 flex items-center gap-1.5 text-[11px] leading-snug ${
-                weatherSummary.isRainWarning ? 'font-bold' : 'opacity-85'
-              }`}
+            <button
+              type="button"
+              onClick={() => setShowHourlyWeather((v) => !v)}
+              aria-expanded={showHourlyWeather}
+              className="w-full text-left"
             >
-              {weatherSummary.isRainWarning && <Umbrella className="h-3.5 w-3.5 shrink-0" />}
-              <span>{weatherSummary.rainAlertText}</span>
-            </p>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <WeatherIcon
+                    className={`h-4 w-4 shrink-0 ${
+                      weatherSummary.icon === 'sun' ? 'weather-icon-pulse' : 'weather-icon-float'
+                    }`}
+                  />
+                  <span className="truncate text-xs font-bold">
+                    {weatherSummary.conditionLabel}
+                  </span>
+                  {locationLabel && (
+                    <span className="truncate text-[11px] opacity-75">· {locationLabel}</span>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <b className="font-mono text-xs font-extrabold tabular-nums">
+                    {weatherSummary.tempLabel}
+                  </b>
+                  {hourlySlots.length > 0 &&
+                    (showHourlyWeather ? (
+                      <ChevronUp className="h-3.5 w-3.5 opacity-80" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                    ))}
+                </div>
+              </div>
+              <p
+                className={`mt-1 flex items-center gap-1.5 text-[11px] leading-snug ${
+                  weatherSummary.isRainWarning ? 'font-bold' : 'opacity-85'
+                }`}
+              >
+                {weatherSummary.isRainWarning && <Umbrella className="h-3.5 w-3.5 shrink-0" />}
+                <span>{weatherSummary.rainAlertText}</span>
+              </p>
+            </button>
+
+            {showHourlyWeather && hourlySlots.length > 0 && (
+              <div className="mt-2.5 flex gap-1.5 overflow-x-auto border-t border-white/20 pt-2.5 pb-1">
+                {hourlySlots.map((slot) => {
+                  const SlotIcon =
+                    slot.icon === 'sun'
+                      ? Sun
+                      : slot.icon === 'partly'
+                        ? CloudSun
+                        : slot.icon === 'drizzle'
+                          ? CloudDrizzle
+                          : slot.icon === 'rain'
+                            ? CloudRain
+                            : slot.icon === 'storm'
+                              ? CloudLightning
+                              : Cloud;
+                  return (
+                    <div
+                      key={slot.key}
+                      className={`flex min-w-[52px] shrink-0 flex-col items-center gap-1 rounded-xl px-1.5 py-2 text-[10px] ${
+                        slot.isCurrent ? 'bg-white/25 font-bold' : 'bg-white/10'
+                      }`}
+                    >
+                      <span className="font-mono tabular-nums opacity-85">{slot.hourLabel}</span>
+                      <SlotIcon className="h-3.5 w-3.5" />
+                      <span className="font-mono font-bold tabular-nums">{slot.temp}°</span>
+                      <span
+                        className={`font-mono text-[9px] tabular-nums ${
+                          slot.rainProb >= 50 ? 'font-bold text-amber-200' : 'opacity-70'
+                        }`}
+                      >
+                        {slot.rainProb}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {interSleepAlert && (
+          <div className="mt-2.5 flex items-start gap-2 rounded-2xl bg-amber-400/22 px-3 py-2 text-[11px] leading-snug ring-1 ring-amber-200/35 backdrop-blur-md">
+            <BedDouble className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="font-bold">
+                Inter vs {interSleepAlert.opp} ({interSleepAlert.time}) · {interSleepAlert.headline}
+              </p>
+              <p className="opacity-90">{interSleepAlert.tip}</p>
+            </div>
           </div>
         )}
       </div>
@@ -1217,6 +1347,7 @@ export function HomeDashboard({
                 >
                   <InterScheduleCard
                     shifts={shifts}
+                    shiftHours={shiftHours}
                     tz={tz}
                     tasks={tasks}
                     onAddTask={onAddTask}

@@ -279,3 +279,41 @@ export function buildShiftWeatherSummary(
     isRainWarning,
   };
 }
+
+export interface HourlyWeatherSlot {
+  key: string;
+  hourLabel: string;
+  temp: number;
+  rainProb: number;
+  icon: WeatherIconKind;
+  isCurrent: boolean;
+}
+
+export function getNextHourlySlots(
+  forecast: WeatherForecast | null,
+  dateIso: string,
+  startHour: number,
+  count = 12
+): HourlyWeatherSlot[] {
+  if (!forecast) return [];
+  const slots: HourlyWeatherSlot[] = [];
+  for (let i = 0; i < count; i++) {
+    const total = startHour + i;
+    const dayOffset = Math.floor(total / 24);
+    const h = ((total % 24) + 24) % 24;
+    const targetDate = dayOffset === 0 ? dateIso : shiftDateDays(dateIso, dayOffset);
+    const hh = String(h).padStart(2, '0');
+    const key = `${targetDate}T${hh}:00`;
+    const slot = forecast.hourly[key];
+    if (!slot) continue;
+    slots.push({
+      key,
+      hourLabel: i === 0 ? 'Kini' : `${hh}:00`,
+      temp: slot.temp,
+      rainProb: slot.rainProb,
+      icon: describeWeatherCode(slot.code).icon,
+      isCurrent: i === 0,
+    });
+  }
+  return slots;
+}
