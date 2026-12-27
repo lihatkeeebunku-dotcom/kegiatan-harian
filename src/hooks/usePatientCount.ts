@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 
 export const DEFAULT_HANDOVER_SHEET_ID = '14SHv1TM_WrVIUX-SDIgEaNGR90PXiWix';
 export const HANDOVER_SHEET_KEY = 'jaga_handover_sheet_id';
-const COUNT_CACHE_PREFIX = 'jaga_patient_count_v1_';
+const COUNT_CACHE_PREFIX = 'jaga_patient_count_v3_';
 const COUNT_CACHE_TTL = 5 * 60 * 1000;
 
 export interface PatientCountData {
   date: string;
   sheetName: string;
   patientCount: number | null;
+  movedCount: number;
+  deceasedCount: number;
   totalSlots: number;
   shiftFilled: { P: number; S: number; M: number };
   updatedAt: string;
@@ -90,6 +92,8 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
           date: json.date,
           sheetName: json.sheetName,
           patientCount: typeof json.patientCount === 'number' ? json.patientCount : null,
+          movedCount: Number(json.movedCount) || 0,
+          deceasedCount: Number(json.deceasedCount) || 0,
           totalSlots: Number(json.totalSlots) || 0,
           shiftFilled: {
             P: Number(json.shiftFilled?.P) || 0,

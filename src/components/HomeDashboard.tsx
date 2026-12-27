@@ -622,6 +622,22 @@ export function HomeDashboard({
               <div className="min-w-0 leading-tight">
                 <p className="text-xs font-extrabold tabular-nums">
                   Jumlah pasien: {patientCount.data.patientCount}
+                  {(patientCount.data.movedCount > 0 || patientCount.data.deceasedCount > 0) && (
+                    <span className="ml-1.5 text-[10px] font-semibold opacity-80">
+                      (
+                      {[
+                        patientCount.data.movedCount > 0
+                          ? `${patientCount.data.movedCount} pindah`
+                          : '',
+                        patientCount.data.deceasedCount > 0
+                          ? `${patientCount.data.deceasedCount} meninggal`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      )
+                    </span>
+                  )}
                 </p>
                 {(patientCount.data.shiftFilled.P > 0 ||
                   patientCount.data.shiftFilled.S > 0 ||
