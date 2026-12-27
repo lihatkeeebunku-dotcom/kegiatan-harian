@@ -1217,8 +1217,10 @@ export function HomeDashboard({
                 >
                   <InterScheduleCard
                     shifts={shifts}
+                    tz={tz}
                     tasks={tasks}
                     onAddTask={onAddTask}
+                    onOpenAllMatches={() => onNavigate('bola')}
                     compact={compactWidgets}
                   />
                 </div>

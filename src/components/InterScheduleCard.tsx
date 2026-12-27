@@ -9,9 +9,11 @@ import {
   Clock,
   MapPin,
   Shield,
+  Trophy,
 } from 'lucide-react';
 import type { DailyTask, ShiftCode } from '../types';
 import { SHIFT_NAMES, shiftDateDays, uid } from '../lib/storage';
+import { useInterLiveSchedule } from '../hooks/useFootball';
 
 interface InterFixture {
   id: string;
@@ -224,24 +226,48 @@ function getShiftTagStyle(code: ShiftCode): string {
 
 interface InterScheduleCardProps {
   shifts: Record<string, ShiftCode>;
+  tz?: number;
   tasks?: DailyTask[];
   onAddTask?: (task: DailyTask) => void;
+  onOpenAllMatches?: () => void;
   compact?: boolean;
 }
 
 export function InterScheduleCard({
   shifts,
+  tz = 7,
   tasks = [],
   onAddTask,
+  onOpenAllMatches,
   compact = false,
 }: InterScheduleCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const liveInter = useInterLiveSchedule(tz);
+
+  const fixtures = useMemo<InterFixture[]>(() => {
+    if (!liveInter || liveInter.length === 0) return INTER_FIXTURES_WIB;
+    return liveInter.map((m) => {
+      const interHome =
+        m.homeTeam.toLowerCase() === 'inter' ||
+        m.homeTeam.toLowerCase().includes('inter milan') ||
+        m.homeTeam.toLowerCase().includes('internazionale');
+      return {
+        id: m.id,
+        dateWib: m.localDate,
+        timeWib: m.localTime,
+        opponent: interHome ? m.awayTeam : m.homeTeam,
+        isHome: interHome,
+        competition: m.leagueLabel,
+        venue: m.venue || (interHome ? 'San Siro' : 'Tandang'),
+      };
+    });
+  }, [liveInter]);
 
   const upcoming = useMemo(() => {
     const nowMs = Date.now();
-    const future = INTER_FIXTURES_WIB.filter((f) => getFixtureTimestampMs(f) >= nowMs - 2 * 3600_000);
-    return { nowMs, list: future.length > 0 ? future : INTER_FIXTURES_WIB.slice(-3) };
-  }, []);
+    const future = fixtures.filter((f) => getFixtureTimestampMs(f) >= nowMs - 2 * 3600_000);
+    return { nowMs, list: future.length > 0 ? future : fixtures.slice(-3) };
+  }, [fixtures]);
 
   const remindedIds = useMemo(() => {
     const set = new Set<string>();
@@ -306,20 +332,32 @@ export function InterScheduleCard({
             </p>
           </div>
         </div>
-        {restMatches.length > (compact ? 2 : 3) && (
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="dash-spring inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white/60 px-3.5 text-xs font-bold text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 active:scale-95"
-          >
-            <span>{expanded ? 'Ringkas' : `Lihat semua (${upcoming.list.length})`}</span>
-            {expanded ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenAllMatches && (
+            <button
+              type="button"
+              onClick={onOpenAllMatches}
+              className="dash-spring inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--accent)]/12 px-3 text-xs font-bold text-[var(--accent)] hover:bg-[var(--accent)]/20 active:scale-95"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span>Semua Bola</span>
+            </button>
+          )}
+          {restMatches.length > (compact ? 2 : 3) && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="dash-spring inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white/60 px-3.5 text-xs font-bold text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 active:scale-95"
+            >
+              <span>{expanded ? 'Ringkas' : `Lihat semua (${upcoming.list.length})`}</span>
+              {expanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Next Match Spotlight */}

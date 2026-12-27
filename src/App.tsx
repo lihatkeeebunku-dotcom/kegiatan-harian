@@ -12,6 +12,7 @@ import {
   Moon,
   Sun,
   TrendingUp,
+  Trophy,
   X,
 } from 'lucide-react';
 import {
@@ -75,6 +76,7 @@ import { PrayerLocationView } from './components/PrayerLocationView';
 import { WorkoutView } from './components/WorkoutView';
 import { ProgressView } from './components/ProgressView';
 import { TimelineView } from './components/TimelineView';
+import { FootballView } from './components/FootballView';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { useFinanceExpenses } from './hooks/useFinanceExpenses';
@@ -85,12 +87,13 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; shortLabel: string; icon: typ
   { id: 'shift', label: 'Shift Kerja', shortLabel: 'Shift', icon: CalendarDays },
   { id: 'sholat', label: 'Jadwal Sholat', shortLabel: 'Sholat', icon: Clock },
   { id: 'workout', label: 'Workout AI', shortLabel: 'Workout', icon: Dumbbell },
+  { id: 'bola', label: 'Jadwal Bola', shortLabel: 'Bola', icon: Trophy },
   { id: 'timeline', label: 'Timeline Maps', shortLabel: 'Timeline', icon: MapPin },
   { id: 'progres', label: 'Progres & Cadangan', shortLabel: 'Progres', icon: TrendingUp },
 ];
 
 const MOBILE_PRIMARY_TABS: TabId[] = ['hari', 'tugas', 'shift', 'sholat'];
-const MOBILE_MORE_TABS: TabId[] = ['workout', 'timeline', 'progres'];
+const MOBILE_MORE_TABS: TabId[] = ['workout', 'bola', 'timeline', 'progres'];
 
 export default function App() {
   // Theme state
@@ -122,6 +125,7 @@ export default function App() {
       param === 'shift' ||
       param === 'sholat' ||
       param === 'workout' ||
+      param === 'bola' ||
       param === 'timeline' ||
       param === 'progres'
     ) {
@@ -1225,6 +1229,16 @@ export default function App() {
                 saveLocal('done', nextDone);
                 scheduleUserStateSave({ workoutDoneMap: nextDone });
               }}
+            />
+          )}
+
+          {activeTab === 'bola' && (
+            <FootballView
+              todayIso={todayIso}
+              tz={loc.tz}
+              shifts={shifts}
+              tasks={tasks}
+              onAddTask={handleAddTask}
             />
           )}
 

@@ -169,3 +169,16 @@ export function subscribeDailyExpenses(
     }
   );
 }
+
+const FOOD_INCLUDE_RE =
+  /\b(makan|makanan|minum|minuman|kuliner|food|meal|drink|dining|jajan|jajanan|snack|kopi|coffee|cafe|kafe|resto|restoran|warung|warteg|angkringan|sarapan|breakfast|lunch|dinner|brunch|bakso|mie|mi\s|nasi|ayam|soto|sate|geprek|pecel|martabak|pizza|burger|roti|boba|es\s+teh|teh\s+manis|gofood|grabfood|shopeefood|catering|bekal|kantin|makan\s+siang|makan\s+malam)\b/i;
+
+const FOOD_EXCLUDE_RE =
+  /\b(kucing|anjing|hewan|ternak|ikan\s+hias|pakan|obat|apotek|vitamin|suplemen|pulsa|listrik|bensin|bbm|parkir)\b/i;
+
+export function isFoodExpense(tx: FinanceExpenseTx): boolean {
+  const combined = `${tx.tag} ${tx.title}`.toLowerCase();
+  if (FOOD_EXCLUDE_RE.test(combined)) return false;
+  return FOOD_INCLUDE_RE.test(combined);
+}
+

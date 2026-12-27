@@ -8,6 +8,7 @@ import {
   shiftDateDays,
 } from '../lib/storage';
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
+import { isFoodExpense } from '../lib/finance';
 
 const SHIFT_ORDER: Array<Exclude<ShiftCode, ''>> = ['P', 'S', 'M', 'L'];
 const SHIFT_BAR_COLORS: Record<Exclude<ShiftCode, ''>, string> = {
@@ -97,9 +98,12 @@ export function ProgressView({
     }
 
     let totalMonthSpend = 0;
+    let foodTxCount = 0;
     for (const tx of finance.expenses || []) {
       if (!tx.date.startsWith(statsMonth)) continue;
+      if (!isFoodExpense(tx)) continue;
       totalMonthSpend += tx.amount;
+      foodTxCount += 1;
       const code = shifts[tx.date];
       if (code === 'P' || code === 'S' || code === 'M' || code === 'L') {
         spendByShift[code] += tx.amount;
@@ -123,7 +127,7 @@ export function ProgressView({
       .filter((r) => r.total > 0)
       .sort((a, b) => b.avg - a.avg)[0];
 
-    return { totalShifts, totalMonthSpend, rows, maxAvg, topSpendShift };
+    return { totalShifts, totalMonthSpend, foodTxCount, rows, maxAvg, topSpendShift };
   }, [shifts, finance.expenses, statsMonth]);
 
   const workRecap = useMemo(
@@ -257,10 +261,10 @@ export function ProgressView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[var(--ink)]">
-              Statistik Shift &amp; Pengeluaran
+              Statistik Shift &amp; Pengeluaran Makan
             </h2>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
-              Ringkasan jumlah shift dan rata-rata pengeluaran per jenis hari dinas.
+              Ringkasan jumlah shift dan rata-rata khusus pengeluaran makan per jenis hari dinas.
             </p>
           </div>
           <div className="flex items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-1 py-1">
@@ -348,7 +352,7 @@ export function ProgressView({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-[var(--line)] bg-[var(--bg)] px-4 py-3">
             <p className="text-xs text-[var(--muted)]">
               Hubungkan <strong className="text-[var(--ink)]">Executive Finansial</strong> untuk
-              melihat rata-rata pengeluaran per jenis shift.
+              melihat rata-rata pengeluaran makan per jenis shift.
             </p>
             <button
               type="button"
@@ -365,9 +369,12 @@ export function ProgressView({
             <div className="mt-4 space-y-2.5 rounded-2xl bg-[var(--bg)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-[var(--ink)]">
-                  Total keluar bulan ini:{' '}
+                  Total makan bulan ini:{' '}
                   <span className="font-mono text-rose-600 dark:text-rose-300">
                     {formatRupiahShort(monthlyStats.totalMonthSpend)}
+                  </span>
+                  <span className="ml-1.5 text-[11px] font-medium text-[var(--muted)]">
+                    ({monthlyStats.foodTxCount} transaksi makan)
                   </span>
                 </span>
                 {monthlyStats.topSpendShift && (
