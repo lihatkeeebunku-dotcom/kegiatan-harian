@@ -7,7 +7,6 @@ import {
   Dumbbell,
   Home,
   LogOut,
-  MapPin,
   Menu,
   Moon,
   Sun,
@@ -75,7 +74,6 @@ import { ShiftView } from './components/ShiftView';
 import { PrayerLocationView } from './components/PrayerLocationView';
 import { WorkoutView } from './components/WorkoutView';
 import { ProgressView } from './components/ProgressView';
-import { TimelineView } from './components/TimelineView';
 import { FootballView } from './components/FootballView';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
@@ -88,12 +86,11 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; shortLabel: string; icon: typ
   { id: 'sholat', label: 'Jadwal Sholat', shortLabel: 'Sholat', icon: Clock },
   { id: 'workout', label: 'Workout AI', shortLabel: 'Workout', icon: Dumbbell },
   { id: 'bola', label: 'Jadwal Bola', shortLabel: 'Bola', icon: Trophy },
-  { id: 'timeline', label: 'Timeline Maps', shortLabel: 'Timeline', icon: MapPin },
   { id: 'progres', label: 'Progres & Cadangan', shortLabel: 'Progres', icon: TrendingUp },
 ];
 
 const MOBILE_PRIMARY_TABS: TabId[] = ['hari', 'tugas', 'shift', 'sholat'];
-const MOBILE_MORE_TABS: TabId[] = ['workout', 'bola', 'timeline', 'progres'];
+const MOBILE_MORE_TABS: TabId[] = ['workout', 'bola', 'progres'];
 
 export default function App() {
   // Theme state
@@ -126,7 +123,6 @@ export default function App() {
       param === 'sholat' ||
       param === 'workout' ||
       param === 'bola' ||
-      param === 'timeline' ||
       param === 'progres'
     ) {
       return param;
@@ -1247,17 +1243,6 @@ export default function App() {
               shifts={shifts}
               tasks={tasks}
               onAddTask={handleAddTask}
-            />
-          )}
-
-          {activeTab === 'timeline' && (
-            <TimelineView
-              selectedDate={selectedDate}
-              onChangeDate={setSelectedDate}
-              todayIso={todayIso}
-              loc={loc}
-              shifts={shifts}
-              finance={financeExpenses}
             />
           )}
 
