@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { getPatientCountSummary } from './api/_patientCount.js';
+import { handleOwnTracksWebhook } from './api/_owntracks.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,6 +51,22 @@ app.get('/api/patient-count', async (req, res) => {
     res.status(result.status).json(result.body);
   } catch {
     res.status(502).json({ error: 'Spreadsheet belum dapat diakses.' });
+  }
+});
+
+app.all('/api/owntracks', async (req, res) => {
+  try {
+    const result = await handleOwnTracksWebhook({
+      method: req.method,
+      url: req.originalUrl || req.url,
+      query: req.query as Record<string, string | string[] | undefined>,
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.body,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(result.status).json(result.body);
+  } catch {
+    res.status(502).json({ error: 'Layanan lokasi sedang bermasalah.' });
   }
 });
 

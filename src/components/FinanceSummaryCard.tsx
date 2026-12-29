@@ -11,6 +11,7 @@ import {
   Link2,
   LogOut,
   ReceiptText,
+  RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
 import { FINANCE_PROJECT_ID } from '../lib/finance';
@@ -63,7 +64,18 @@ export function FinanceSummaryCard({
   finance: FinanceExpensesState;
   compact?: boolean;
 }) {
-  const { financeUser, authReady, expenses, isConnecting, errorMsg, connect, disconnect } = finance;
+  const {
+    financeUser,
+    authReady,
+    expenses,
+    isConnecting,
+    isRefreshing,
+    lastSyncedAt,
+    errorMsg,
+    connect,
+    disconnect,
+    refresh,
+  } = finance;
 
   const [expanded, setExpanded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -198,11 +210,13 @@ export function FinanceSummaryCard({
     window.setTimeout(() => setSettingsNote(''), 2500);
   };
 
-  const { dayItems, dayTotal, last7Days, avg7 } = useMemo(() => {
+  const { dayItems, dayTotal, last7Days, avg7, latestTxDate } = useMemo(() => {
     const all = expenses || [];
     const byDate: Record<string, number> = {};
+    let latest = '';
     for (const tx of all) {
       byDate[tx.date] = (byDate[tx.date] || 0) + tx.amount;
+      if (tx.date > latest) latest = tx.date;
     }
 
     const items = all.filter((tx) => tx.date === selectedDate);
@@ -220,6 +234,7 @@ export function FinanceSummaryCard({
       dayTotal: total,
       last7Days: days.map((x) => ({ ...x, pct: Math.round((x.total / maxVal) * 100) })),
       avg7: total7 / 7,
+      latestTxDate: latest,
     };
   }, [expenses, selectedDate, dailyLimit]);
 
@@ -327,6 +342,20 @@ export function FinanceSummaryCard({
 
           {financeUser && (
             <>
+              <button
+                type="button"
+                onClick={refresh}
+                disabled={isRefreshing}
+                aria-label="Segarkan pengeluaran harian"
+                title={
+                  lastSyncedAt
+                    ? `Segarkan dari server (terakhir ${new Date(lastSyncedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })})`
+                    : 'Segarkan dari server'
+                }
+                className="dash-spring flex h-9 w-9 items-center justify-center rounded-xl bg-white/60 text-[var(--ink)] hover:bg-white disabled:opacity-50 dark:bg-white/10 dark:hover:bg-white/20 active:scale-90"
+              >
+                <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+              </button>
               <button
                 type="button"
                 onClick={togglePrivacy}
@@ -578,9 +607,18 @@ export function FinanceSummaryCard({
 
           {/* Transaction list for selected date */}
           {dayItems.length === 0 ? (
-            <p className="rounded-2xl border border-[var(--line)] bg-white/40 px-3.5 py-3 text-center text-xs text-[var(--muted)] dark:bg-white/[0.03]">
-              Belum ada pengeluaran tercatat pada tanggal ini.
-            </p>
+            <div className="space-y-2 rounded-2xl border border-[var(--line)] bg-white/40 px-3.5 py-3 text-center text-xs text-[var(--muted)] dark:bg-white/[0.03]">
+              <p>Belum ada pengeluaran tercatat pada tanggal ini.</p>
+              {latestTxDate && latestTxDate !== selectedDate && onSelectDate && (
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(latestTxDate)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)]/12 px-2.5 py-1 text-[11px] font-bold text-[var(--accent)] hover:bg-[var(--accent)]/20"
+                >
+                  Lihat terbaru ({formatDateId(latestTxDate)})
+                </button>
+              )}
+            </div>
           ) : (
             <div className="space-y-1.5">
               {visibleItems.map((tx) => (

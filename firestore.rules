@@ -110,6 +110,80 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation helpers for OwnTracks & Places
+    function isValidTokenHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-fA-F0-9]{64}$');
+    }
+
+    function isValidOwnTracksConfig(data, userId) {
+      return data.keys().hasAll(['ownerId', 'tokenHash', 'token', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'tokenHash', 'token', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidTokenHash(data.tokenHash)
+        && data.token is string && data.token.size() >= 32 && data.token.size() <= 128
+        && hashing.sha256(data.token).toHexString().lower() == data.tokenHash.lower()
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlace(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'lat', 'lng', 'radiusMeters', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'category', 'lat', 'lng', 'radiusMeters', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.category is string && data.category in ['home', 'work', 'food', 'worship', 'other']
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.radiusMeters is number && data.radiusMeters >= 50 && data.radiusMeters <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInbox(data) {
+      return data.keys().hasAll(['ownerId', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'active', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocationPoint(data) {
+      return data.keys().hasAll(['ownerId', 'lat', 'lng', 'tst', 'dateKey', 'source', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId',
+          'lat',
+          'lng',
+          'tst',
+          'dateKey',
+          'acc',
+          'batt',
+          'vel',
+          'alt',
+          'tid',
+          'source',
+          'token',
+          'createdAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.tst is int && data.tst >= 1577836800 && data.tst <= 4102444800
+        && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('acc' in data) || (data.acc is number && data.acc >= 0 && data.acc <= 10000))
+        && (!('batt' in data) || (data.batt is number && data.batt >= 0 && data.batt <= 100))
+        && (!('vel' in data) || (data.vel is number && data.vel >= 0 && data.vel <= 500))
+        && (!('alt' in data) || (data.alt is number && data.alt >= -500 && data.alt <= 10000))
+        && (!('tid' in data) || (data.tid is string && data.tid.size() <= 8))
+        && data.source is string && data.source in ['owntracks', 'manual', 'import']
+        && (!('token' in data) || (data.token is string && data.token.size() >= 32 && data.token.size() <= 128))
+        && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
       allow create: if isValidId(userId)
@@ -171,6 +245,88 @@ service cloud.firestore {
             'updatedAt'
           ]);
         allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /owntracks_config/{configId} {
+        allow get: if isValidId(userId) && configId == 'default' && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && configId == 'default'
+          && isOwner(userId)
+          && isValidOwnTracksConfig(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && configId == 'default'
+          && isOwner(userId)
+          && isValidOwnTracksConfig(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['tokenHash', 'token', 'updatedAt']);
+        allow delete: if isValidId(userId) && configId == 'default' && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /places/{placeId} {
+        allow get: if isValidId(userId) && isValidId(placeId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(placeId)
+          && isOwner(userId)
+          && isValidPlace(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(placeId)
+          && isOwner(userId)
+          && isValidPlace(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'lat', 'lng', 'radiusMeters', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(placeId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    match /owntracks_inboxes/{tokenHash} {
+      allow get: if isValidTokenHash(tokenHash) && isVerified() && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if false;
+      allow create: if isValidTokenHash(tokenHash)
+        && isVerified()
+        && isValidInbox(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidTokenHash(tokenHash)
+        && isVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidInbox(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']);
+      allow delete: if isValidTokenHash(tokenHash) && isVerified() && existing().ownerId == request.auth.uid;
+
+      match /points/{pointId} {
+        allow get: if isValidTokenHash(tokenHash) && isValidId(pointId) && isVerified() && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isValidTokenHash(tokenHash) && isVerified() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidTokenHash(tokenHash)
+          && isValidId(pointId)
+          && isValidLocationPoint(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/owntracks_inboxes/$(tokenHash))
+          && get(/databases/$(database)/documents/owntracks_inboxes/$(tokenHash)).data.active == true
+          && incoming().ownerId == get(/databases/$(database)/documents/owntracks_inboxes/$(tokenHash)).data.ownerId
+          && (
+            (isVerified() && incoming().ownerId == request.auth.uid)
+            || (
+              'token' in incoming()
+              && incoming().token is string
+              && hashing.sha256(incoming().token).toHexString().lower() == tokenHash.lower()
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidTokenHash(tokenHash) && isValidId(pointId) && isVerified() && existing().ownerId == request.auth.uid;
       }
     }
   }

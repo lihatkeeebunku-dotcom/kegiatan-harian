@@ -45,6 +45,68 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "title", "priority", "project", "completed", "repeat", "createdAt", "updatedAt"]
+    },
+    "OwnTracksConfig": {
+      "title": "OwnTracksConfig",
+      "description": "Owner-only OwnTracks webhook token and SHA-256 hash configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "tokenHash": { "type": "string", "maxLength": 64 },
+        "token": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "tokenHash", "token", "createdAt", "updatedAt"]
+    },
+    "SavedPlace": {
+      "title": "SavedPlace",
+      "description": "User-labeled frequent location for automatic daily timeline naming.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["home", "work", "food", "worship", "other"] },
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+        "radiusMeters": { "type": "number", "minimum": 50, "maximum": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "lat", "lng", "radiusMeters", "createdAt", "updatedAt"]
+    },
+    "OwnTracksInbox": {
+      "title": "OwnTracksInbox",
+      "description": "Hashed webhook inbox mapping a secret OwnTracks token hash to its owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "active", "createdAt", "updatedAt"]
+    },
+    "LocationPoint": {
+      "title": "LocationPoint",
+      "description": "Immutable GPS location point received from OwnTracks, manual check-in, or JSON import.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+        "tst": { "type": "integer" },
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "acc": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "batt": { "type": "number", "minimum": 0, "maximum": 100 },
+        "vel": { "type": "number", "minimum": 0, "maximum": 500 },
+        "alt": { "type": "number", "minimum": -500, "maximum": 10000 },
+        "tid": { "type": "string", "maxLength": 8 },
+        "source": { "type": "string", "enum": ["owntracks", "manual", "import"] },
+        "token": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "lat", "lng", "tst", "dateKey", "source", "createdAt"]
     }
   },
   "firestore": {
@@ -55,6 +117,22 @@
     "/users/{userId}/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/Task" },
       "description": "Per-user daily tasks subcollection."
+    },
+    "/users/{userId}/owntracks_config/{configId}": {
+      "schema": { "$ref": "#/entities/OwnTracksConfig" },
+      "description": "Owner-only OwnTracks secret URL config."
+    },
+    "/users/{userId}/places/{placeId}": {
+      "schema": { "$ref": "#/entities/SavedPlace" },
+      "description": "Per-user saved named places for daily timeline matching."
+    },
+    "/owntracks_inboxes/{tokenHash}": {
+      "schema": { "$ref": "#/entities/OwnTracksInbox" },
+      "description": "Hashed inbox linking OwnTracks webhook token hash to owner."
+    },
+    "/owntracks_inboxes/{tokenHash}/points/{pointId}": {
+      "schema": { "$ref": "#/entities/LocationPoint" },
+      "description": "Immutable per-user GPS points from OwnTracks or check-ins."
     }
   }
 }

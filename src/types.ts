@@ -1,4 +1,4 @@
-export type TabId = 'hari' | 'tugas' | 'shift' | 'sholat' | 'workout' | 'bola' | 'progres';
+export type TabId = 'hari' | 'tugas' | 'shift' | 'sholat' | 'workout' | 'bola' | 'linimasa' | 'progres';
 
 export type ShiftCode = '' | 'P' | 'S' | 'M' | 'L';
 

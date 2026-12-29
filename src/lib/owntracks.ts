@@ -1,0 +1,454 @@
+export type PlaceCategory = 'home' | 'work' | 'food' | 'worship' | 'other';
+
+export interface SavedPlace {
+  id: string;
+  name: string;
+  category: PlaceCategory;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+}
+
+export interface LocationPoint {
+  id: string;
+  lat: number;
+  lng: number;
+  tst: number; // Unix seconds
+  dateKey: string; // YYYY-MM-DD in local tz
+  acc?: number;
+  batt?: number;
+  vel?: number;
+  alt?: number;
+  tid?: string;
+  source: 'owntracks' | 'manual' | 'import';
+}
+
+export interface TimelineStay {
+  kind: 'stay';
+  id: string;
+  lat: number;
+  lng: number;
+  startTst: number;
+  endTst: number;
+  durationMinutes: number;
+  pointCount: number;
+  avgBatt?: number;
+  matchedPlace?: SavedPlace;
+  label: string;
+  index: number; // 1-based stop number on map
+}
+
+export interface TimelineMove {
+  kind: 'move';
+  id: string;
+  startTst: number;
+  endTst: number;
+  durationMinutes: number;
+  distanceKm: number;
+  avgSpeedKmh: number;
+  mode: 'walk' | 'vehicle';
+  path: Array<[number, number]>;
+}
+
+export type TimelineSegment = TimelineStay | TimelineMove;
+
+export interface DailyTimelineSummary {
+  segments: TimelineSegment[];
+  stays: TimelineStay[];
+  routeCoords: Array<[number, number]>;
+  totalDistanceKm: number;
+  placesVisited: number;
+  minutesAwayFromHome: number;
+  trackedMinutes: number;
+  hasHomePlace: boolean;
+  pointCount: number;
+}
+
+export const PLACE_CATEGORY_LABELS: Record<PlaceCategory, string> = {
+  home: 'Rumah',
+  work: 'Tempat Kerja',
+  food: 'Makan / Singgah',
+  worship: 'Ibadah',
+  other: 'Lainnya',
+};
+
+export const PLACE_CATEGORY_COLORS: Record<PlaceCategory, string> = {
+  home: '#5559e0',
+  work: '#0284c7',
+  food: '#d97706',
+  worship: '#059669',
+  other: '#64748b',
+};
+
+const EARTH_RADIUS_M = 6371000;
+
+export function distanceMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLng = (lng2 - lng1) * toRad;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * toRad) *
+      Math.cos(lat2 * toRad) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function matchSavedPlace(
+  lat: number,
+  lng: number,
+  places: SavedPlace[]
+): SavedPlace | undefined {
+  let best: SavedPlace | undefined;
+  let bestRatio = Infinity;
+  for (const p of places) {
+    const d = distanceMeters(lat, lng, p.lat, p.lng);
+    if (d <= p.radiusMeters) {
+      const ratio = d / p.radiusMeters;
+      if (ratio < bestRatio) {
+        bestRatio = ratio;
+        best = p;
+      }
+    }
+  }
+  return best;
+}
+
+function defaultStopLabel(lat: number, lng: number, idx: number): string {
+  return `Titik #${idx} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+}
+
+export function buildDailyTimeline(
+  rawPoints: LocationPoint[],
+  places: SavedPlace[]
+): DailyTimelineSummary {
+  if (rawPoints.length === 0) {
+    return {
+      segments: [],
+      stays: [],
+      routeCoords: [],
+      totalDistanceKm: 0,
+      placesVisited: 0,
+      minutesAwayFromHome: 0,
+      trackedMinutes: 0,
+      hasHomePlace: places.some((p) => p.category === 'home'),
+      pointCount: 0,
+    };
+  }
+
+  const sorted = [...rawPoints].sort((a, b) => a.tst - b.tst);
+  const filteredAccurate = sorted.filter((p) => p.acc === undefined || p.acc <= 500);
+  const points = filteredAccurate.length > 0 ? filteredAccurate : sorted;
+
+  const routeCoords: Array<[number, number]> = points.map((p) => [p.lat, p.lng]);
+  const hasHomePlace = places.some((p) => p.category === 'home');
+
+  // Cluster consecutive points into stays
+  interface RawCluster {
+    points: LocationPoint[];
+    centerLat: number;
+    centerLng: number;
+    place?: SavedPlace;
+  }
+
+  const STAY_RADIUS_M = 135;
+  const MAX_GAP_SEC = 4 * 3600; // split cluster only if huge jump; same place still merges if continuous
+  const clusters: RawCluster[] = [];
+
+  for (const pt of points) {
+    const ptPlace = matchSavedPlace(pt.lat, pt.lng, places);
+    const prev = clusters[clusters.length - 1];
+    if (!prev) {
+      clusters.push({
+        points: [pt],
+        centerLat: pt.lat,
+        centerLng: pt.lng,
+        place: ptPlace,
+      });
+      continue;
+    }
+
+    const lastPt = prev.points[prev.points.length - 1];
+    const gapSec = pt.tst - lastPt.tst;
+    const dist = distanceMeters(prev.centerLat, prev.centerLng, pt.lat, pt.lng);
+    const samePlace = Boolean(ptPlace && prev.place && ptPlace.id === prev.place.id);
+    const maxRadius = prev.place ? Math.max(STAY_RADIUS_M, prev.place.radiusMeters) : STAY_RADIUS_M;
+
+    if ((samePlace || dist <= maxRadius) && gapSec <= MAX_GAP_SEC) {
+      const n = prev.points.length;
+      prev.centerLat = (prev.centerLat * n + pt.lat) / (n + 1);
+      prev.centerLng = (prev.centerLng * n + pt.lng) / (n + 1);
+      prev.points.push(pt);
+      if (!prev.place && ptPlace) prev.place = ptPlace;
+    } else {
+      clusters.push({
+        points: [pt],
+        centerLat: pt.lat,
+        centerLng: pt.lng,
+        place: ptPlace,
+      });
+    }
+  }
+
+  // Keep meaningful stops: saved places, single/sparse points, or clusters >= 2 min.
+  // Single transient points that lie between two distant points within < 2 min still act as route waypoints.
+  const stayClusters: RawCluster[] = [];
+  const transientPointsMap = new Map<number, LocationPoint[]>();
+
+  for (let i = 0; i < clusters.length; i++) {
+    const c = clusters[i];
+    const first = c.points[0];
+    const last = c.points[c.points.length - 1];
+    const durSec = last.tst - first.tst;
+    const isEndpoint = i === 0 || i === clusters.length - 1;
+    const isNamed = Boolean(c.place);
+    const prevCluster = stayClusters[stayClusters.length - 1];
+    const isMovingPing =
+      !isEndpoint &&
+      !isNamed &&
+      c.points.length === 1 &&
+      durSec === 0 &&
+      (first.vel ?? 0) > 6 &&
+      clusters.length > 2;
+
+    if (isMovingPing && prevCluster) {
+      const bucket = transientPointsMap.get(stayClusters.length - 1) || [];
+      bucket.push(...c.points);
+      transientPointsMap.set(stayClusters.length - 1, bucket);
+    } else {
+      stayClusters.push(c);
+    }
+  }
+
+  // Build final segments (stay -> move -> stay ...)
+  const segments: TimelineSegment[] = [];
+  const stays: TimelineStay[] = [];
+  let totalDistanceM = 0;
+  let minutesAwayFromHome = 0;
+
+  for (let i = 0; i < stayClusters.length; i++) {
+    const c = stayClusters[i];
+    const first = c.points[0];
+    const last = c.points[c.points.length - 1];
+    const matched = c.place || matchSavedPlace(c.centerLat, c.centerLng, places);
+    const batts = c.points.map((p) => p.batt).filter((b): b is number => typeof b === 'number');
+    const avgBatt = batts.length > 0 ? Math.round(batts.reduce((a, b) => a + b, 0) / batts.length) : undefined;
+    const durationMinutes = Math.max(0, Math.round((last.tst - first.tst) / 60));
+
+    const stay: TimelineStay = {
+      kind: 'stay',
+      id: `stay_${first.tst}_${i}`,
+      lat: c.centerLat,
+      lng: c.centerLng,
+      startTst: first.tst,
+      endTst: last.tst,
+      durationMinutes,
+      pointCount: c.points.length,
+      avgBatt,
+      matchedPlace: matched,
+      label: matched?.name || defaultStopLabel(c.centerLat, c.centerLng, i + 1),
+      index: i + 1,
+    };
+
+    if (hasHomePlace && matched?.category !== 'home') {
+      minutesAwayFromHome += durationMinutes;
+    }
+
+    stays.push(stay);
+    segments.push(stay);
+
+    if (i < stayClusters.length - 1) {
+      const next = stayClusters[i + 1];
+      const nextFirst = next.points[0];
+      const mid = transientPointsMap.get(i) || [];
+      const pathPts: Array<[number, number]> = [
+        [c.centerLat, c.centerLng],
+        ...mid.map((p): [number, number] => [p.lat, p.lng]),
+        [next.centerLat, next.centerLng],
+      ];
+
+      let legM = 0;
+      for (let k = 0; k < pathPts.length - 1; k++) {
+        legM += distanceMeters(pathPts[k][0], pathPts[k][1], pathPts[k + 1][0], pathPts[k + 1][1]);
+      }
+      totalDistanceM += legM;
+
+      const legSec = Math.max(0, nextFirst.tst - last.tst);
+      const legMin = Math.max(1, Math.round(legSec / 60));
+      const legKm = legM / 1000;
+      const avgSpeedKmh = legSec > 0 ? legKm / (legSec / 3600) : 0;
+
+      if (hasHomePlace) {
+        minutesAwayFromHome += Math.round(legSec / 60);
+      }
+
+      if (legM >= 80) {
+        segments.push({
+          kind: 'move',
+          id: `move_${last.tst}_${nextFirst.tst}`,
+          startTst: last.tst,
+          endTst: nextFirst.tst,
+          durationMinutes: legMin,
+          distanceKm: Math.round(legKm * 10) / 10,
+          avgSpeedKmh: Math.round(avgSpeedKmh),
+          mode: avgSpeedKmh > 7.5 || legKm >= 1.5 ? 'vehicle' : 'walk',
+          path: pathPts,
+        });
+      }
+    }
+  }
+
+  // Fallback total route distance if transient points added detail
+  let rawDistM = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    rawDistM += distanceMeters(points[i].lat, points[i].lng, points[i + 1].lat, points[i + 1].lng);
+  }
+  const bestDistM = Math.max(totalDistanceM, rawDistM * 0.98);
+  const trackedMinutes =
+    points.length >= 2
+      ? Math.max(0, Math.round((points[points.length - 1].tst - points[0].tst) / 60))
+      : 0;
+
+  return {
+    segments,
+    stays,
+    routeCoords,
+    totalDistanceKm: Math.round((bestDistM / 1000) * 10) / 10,
+    placesVisited: stays.length,
+    minutesAwayFromHome,
+    trackedMinutes,
+    hasHomePlace,
+    pointCount: points.length,
+  };
+}
+
+export function formatTimeFromTst(tstSeconds: number, tzHours: number): string {
+  const d = new Date((tstSeconds + tzHours * 3600) * 1000);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${hh}.${mm}`;
+}
+
+export function formatDurationId(totalMinutes: number): string {
+  const clean = Math.max(0, Math.round(totalMinutes));
+  if (clean < 1) return '< 1 mnt';
+  const h = Math.floor(clean / 60);
+  const m = clean % 60;
+  if (h === 0) return `${m} mnt`;
+  if (m === 0) return `${h} jam`;
+  return `${h} jam ${m} mnt`;
+}
+
+export function computeDateKeyFromTst(tstSeconds: number, tzHours: number): string {
+  return new Date((tstSeconds + tzHours * 3600) * 1000).toISOString().slice(0, 10);
+}
+
+export function generateSecretToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export function buildPointId(tst: number, lat: number, lng: number): string {
+  return `${Math.trunc(tst)}_${Math.round(lat * 1e5)}_${Math.round(lng * 1e5)}`;
+}
+
+export function parseOwnTracksImportText(
+  text: string,
+  tzHours: number
+): Array<Omit<LocationPoint, 'source'>> {
+  const rawRecords: Array<Record<string, unknown>> = [];
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+
+  if (trimmed.startsWith('[')) {
+    const arr = JSON.parse(trimmed);
+    if (Array.isArray(arr)) {
+      for (const item of arr) {
+        if (item && typeof item === 'object') rawRecords.push(item as Record<string, unknown>);
+      }
+    }
+  } else if (trimmed.startsWith('{') && !trimmed.includes('\n{')) {
+    const obj = JSON.parse(trimmed);
+    if (obj && typeof obj === 'object') rawRecords.push(obj as Record<string, unknown>);
+  } else {
+    // OwnTracks JSONL or .rec format
+    for (const line of trimmed.split(/\r?\n/)) {
+      const clean = line.trim();
+      if (!clean) continue;
+      const jsonStart = clean.indexOf('{');
+      if (jsonStart < 0) continue;
+      try {
+        const obj = JSON.parse(clean.slice(jsonStart));
+        if (obj && typeof obj === 'object') rawRecords.push(obj as Record<string, unknown>);
+      } catch {
+        // skip invalid line
+      }
+    }
+  }
+
+  const out: Array<Omit<LocationPoint, 'source'>> = [];
+  const seen = new Set<string>();
+  for (const r of rawRecords) {
+    if (r._type && r._type !== 'location') continue;
+    const lat = Number(r.lat);
+    const lng = Number(r.lon ?? r.lng);
+    const tst = Math.trunc(Number(r.tst));
+    if (
+      !Number.isFinite(lat) ||
+      lat < -90 ||
+      lat > 90 ||
+      !Number.isFinite(lng) ||
+      lng < -180 ||
+      lng > 180 ||
+      !Number.isFinite(tst) ||
+      tst < 1577836800 ||
+      tst > 4102444800
+    ) {
+      continue;
+    }
+    const cleanLat = Math.round(lat * 1e6) / 1e6;
+    const cleanLng = Math.round(lng * 1e6) / 1e6;
+    const id = buildPointId(tst, cleanLat, cleanLng);
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const acc = Number(r.acc);
+    const batt = Number(r.batt);
+    const vel = Number(r.vel);
+    const alt = Number(r.alt);
+    out.push({
+      id,
+      lat: cleanLat,
+      lng: cleanLng,
+      tst,
+      dateKey: computeDateKeyFromTst(tst, tzHours),
+      ...(Number.isFinite(acc) && acc >= 0 && acc <= 10000 ? { acc: Math.round(acc * 10) / 10 } : {}),
+      ...(Number.isFinite(batt) && batt >= 0 && batt <= 100 ? { batt: Math.round(batt * 10) / 10 } : {}),
+      ...(Number.isFinite(vel) && vel >= 0 && vel <= 500 ? { vel: Math.round(vel * 10) / 10 } : {}),
+      ...(Number.isFinite(alt) && alt >= -500 && alt <= 10000 ? { alt: Math.round(alt * 10) / 10 } : {}),
+      ...(typeof r.tid === 'string' && r.tid.trim() ? { tid: r.tid.trim().slice(0, 8) } : {}),
+    });
+  }
+
+  out.sort((a, b) => a.tst - b.tst);
+  return out;
+}

@@ -7,6 +7,7 @@ import {
   Dumbbell,
   Home,
   LogOut,
+  MapPin,
   Menu,
   Moon,
   Sun,
@@ -75,6 +76,7 @@ import { PrayerLocationView } from './components/PrayerLocationView';
 import { WorkoutView } from './components/WorkoutView';
 import { ProgressView } from './components/ProgressView';
 import { FootballView } from './components/FootballView';
+import { TimelineView } from './components/TimelineView';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { useFinanceExpenses } from './hooks/useFinanceExpenses';
@@ -86,11 +88,12 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; shortLabel: string; icon: typ
   { id: 'sholat', label: 'Jadwal Sholat', shortLabel: 'Sholat', icon: Clock },
   { id: 'workout', label: 'Workout AI', shortLabel: 'Workout', icon: Dumbbell },
   { id: 'bola', label: 'Jadwal Bola', shortLabel: 'Bola', icon: Trophy },
+  { id: 'linimasa', label: 'Linimasa', shortLabel: 'Linimasa', icon: MapPin },
   { id: 'progres', label: 'Progres & Cadangan', shortLabel: 'Progres', icon: TrendingUp },
 ];
 
 const MOBILE_PRIMARY_TABS: TabId[] = ['hari', 'tugas', 'shift', 'sholat'];
-const MOBILE_MORE_TABS: TabId[] = ['workout', 'bola', 'progres'];
+const MOBILE_MORE_TABS: TabId[] = ['workout', 'bola', 'linimasa', 'progres'];
 
 export default function App() {
   // Theme state
@@ -123,6 +126,7 @@ export default function App() {
       param === 'sholat' ||
       param === 'workout' ||
       param === 'bola' ||
+      param === 'linimasa' ||
       param === 'progres'
     ) {
       return param;
@@ -163,7 +167,15 @@ export default function App() {
   // UI state
   const todayIso = isoNowWithTz(loc.tz);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
-  const financeExpenses = useFinanceExpenses();
+  const prevTodayRef = useRef(todayIso);
+  useEffect(() => {
+    if (prevTodayRef.current !== todayIso) {
+      const oldToday = prevTodayRef.current;
+      prevTodayRef.current = todayIso;
+      setSelectedDate((cur) => (cur === oldToday ? todayIso : cur));
+    }
+  }, [todayIso]);
+  const financeExpenses = useFinanceExpenses(loc.tz);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toasts, setToasts] = useState<InAppToast[]>([]);
@@ -1243,6 +1255,18 @@ export default function App() {
               shifts={shifts}
               tasks={tasks}
               onAddTask={handleAddTask}
+            />
+          )}
+
+          {activeTab === 'linimasa' && user?.uid && (
+            <TimelineView
+              userId={user.uid}
+              todayIso={todayIso}
+              tzHours={loc.tz}
+              fallbackLat={loc.lat}
+              fallbackLng={loc.lng}
+              isDark={isDark}
+              onToast={pushToast}
             />
           )}
 

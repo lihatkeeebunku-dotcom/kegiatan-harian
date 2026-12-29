@@ -9,6 +9,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  getDocsFromServer,
   getFirestore,
   onSnapshot,
   query,
@@ -88,17 +89,110 @@ function isInternalTransfer(title: string, tag: string): boolean {
   return false;
 }
 
-function resolveTxDate(rawDate: string, meta: string, monthKey: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return rawDate;
-  const match = /^(\d{1,2})\s+([A-Za-z]{3})/.exec(meta.trim());
+function formatDateWithTzOffset(ms: number, tzHours = 7): string {
+  if (!Number.isFinite(ms)) return '';
+  const shifted = new Date(ms + tzHours * 3600_000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function extractDateFromUnknown(value: unknown, tzHours = 7): string {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    const clean = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+    if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(clean)) {
+      const parsed = Date.parse(clean);
+      if (Number.isFinite(parsed)) return formatDateWithTzOffset(parsed, tzHours);
+      return clean.slice(0, 10);
+    }
+    const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](20\d{2})$/.exec(clean);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    }
+    return '';
+  }
+  if (typeof value === 'number' && value > 1_000_000_000) {
+    const ms = value < 10_000_000_000 ? value * 1000 : value;
+    return formatDateWithTzOffset(ms, tzHours);
+  }
+  if (typeof value === 'object') {
+    const obj = value as { toDate?: () => Date; seconds?: number };
+    if (typeof obj.toDate === 'function') {
+      try {
+        return formatDateWithTzOffset(obj.toDate().getTime(), tzHours);
+      } catch {
+        return '';
+      }
+    }
+    if (typeof obj.seconds === 'number') {
+      return formatDateWithTzOffset(obj.seconds * 1000, tzHours);
+    }
+  }
+  return '';
+}
+
+function resolveTxDate(raw: Record<string, unknown>, tzHours = 7): string {
+  const fromDate = extractDateFromUnknown(raw.date, tzHours);
+  if (fromDate) return fromDate;
+
+  const meta = String(raw.meta || '').trim();
+  const monthKey = String(raw.monthKey || '');
+  // Matches "28 Des", "Sen, 28 Des 2026", "28 Desember 2026", etc.
+  const match = /(?:^|[,\s])(\d{1,2})\s+([A-Za-z]{3,})(?:\s+(20\d{2}))?/.exec(meta);
   if (match) {
     const day = match[1].padStart(2, '0');
-    const monthNum = MONTH_SHORT_TO_NUM[match[2].toLowerCase()];
-    const yearMatch = /\d{4}/.exec(monthKey);
+    const monthNum = MONTH_SHORT_TO_NUM[match[2].slice(0, 3).toLowerCase()];
+    const yearMatch = /\d{4}/.exec(match[3] || monthKey);
     const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
     if (monthNum) return `${year}-${monthNum}-${day}`;
   }
-  return '';
+
+  return (
+    extractDateFromUnknown(raw.createdAt, tzHours) ||
+    extractDateFromUnknown(raw.updatedAt, tzHours) ||
+    extractDateFromUnknown(raw.timestamp, tzHours)
+  );
+}
+
+function parseAmount(raw: Record<string, unknown>): number {
+  const candidate = raw.amt ?? raw.amount ?? raw.nominal;
+  if (typeof candidate === 'number') return Math.abs(candidate);
+  if (typeof candidate === 'string') {
+    const digitsOnly = candidate.replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.');
+    const parsed = Number(digitsOnly);
+    return Number.isFinite(parsed) ? Math.abs(parsed) : 0;
+  }
+  return 0;
+}
+
+function mapSnapshotDocs(
+  docs: Array<{ id: string; data: () => unknown }>,
+  tzHours = 7
+): FinanceExpenseTx[] {
+  const list: FinanceExpenseTx[] = [];
+  docs.forEach((d) => {
+    const raw = (d.data() || {}) as Record<string, unknown>;
+    if (raw.isIncome === true || raw.type === 'income') return;
+    const title = String(raw.title || raw.name || '').trim();
+    const tag = String(raw.tag || raw.category || '').trim();
+    if (isInternalTransfer(title, tag)) return;
+    const amount = parseAmount(raw);
+    if (amount <= 0) return;
+    const date = resolveTxDate(raw, tzHours);
+    if (!date) return;
+    list.push({
+      id: d.id,
+      date,
+      title: title || 'Pengeluaran',
+      tag: tag || 'Lainnya',
+      amount,
+    });
+  });
+  list.sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
+  return list;
 }
 
 export function subscribeFinanceAuth(cb: (user: User | null) => void): Unsubscribe {
@@ -116,6 +210,13 @@ export async function disconnectFinanceAccount(): Promise<void> {
   await signOut(getFinanceAuth());
 }
 
+function formatFinanceError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('permission')
+    ? 'Akses data pengeluaran ditolak. Pastikan akun Google yang terhubung sama dengan aplikasi Executive Finansial.'
+    : 'Gagal memuat pengeluaran harian dari cloud.';
+}
+
 /**
  * Subscribe read-only to daily expense transactions (excludes income & internal transfers)
  * from the Executive Finansial Firestore project (versatile-camp-nc43l).
@@ -123,7 +224,8 @@ export async function disconnectFinanceAccount(): Promise<void> {
 export function subscribeDailyExpenses(
   uid: string,
   onData: (expenses: FinanceExpenseTx[]) => void,
-  onError: (message: string) => void
+  onError: (message: string) => void,
+  tzHours = 7
 ): Unsubscribe {
   const db = getFinanceDb();
   const txQuery = query(
@@ -134,40 +236,28 @@ export function subscribeDailyExpenses(
   return onSnapshot(
     txQuery,
     (snap) => {
-      const list: FinanceExpenseTx[] = [];
-      snap.docs.forEach((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        if (raw.isIncome === true) return;
-        const title = String(raw.title || '').trim();
-        const tag = String(raw.tag || '').trim();
-        if (isInternalTransfer(title, tag)) return;
-        const amount = Math.abs(Number(raw.amt) || 0);
-        if (amount <= 0) return;
-        const date = resolveTxDate(
-          String(raw.date || ''),
-          String(raw.meta || ''),
-          String(raw.monthKey || '')
-        );
-        if (!date) return;
-        list.push({
-          id: d.id,
-          date,
-          title: title || 'Pengeluaran',
-          tag: tag || 'Lainnya',
-          amount,
-        });
-      });
-      list.sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
-      onData(list);
+      onData(mapSnapshotDocs(snap.docs, tzHours));
     },
     (err) => {
-      onError(
-        err.message.includes('permission')
-          ? 'Akses data pengeluaran ditolak. Pastikan akun Google yang terhubung sama dengan aplikasi Executive Finansial.'
-          : 'Gagal memuat pengeluaran harian dari cloud.'
-      );
+      onError(formatFinanceError(err));
     }
   );
+}
+
+/**
+ * Forces a fresh server read from Firestore, bypassing any stale local cache.
+ */
+export async function fetchDailyExpensesFromServer(
+  uid: string,
+  tzHours = 7
+): Promise<FinanceExpenseTx[]> {
+  const db = getFinanceDb();
+  const txQuery = query(
+    collection(db, 'users', uid, 'transactions'),
+    where('ownerId', '==', uid)
+  );
+  const snap = await getDocsFromServer(txQuery);
+  return mapSnapshotDocs(snap.docs, tzHours);
 }
 
 const FOOD_INCLUDE_RE =
