@@ -81,10 +81,21 @@ const MONTH_SHORT_TO_NUM: Record<string, string> = {
   dec: '12',
 };
 
+export interface FinanceDiagnosticInfo {
+  rawDocCount: number;
+  parsedExpenseCount: number;
+  skippedCount: number;
+  incomeCount: number;
+  transferCount: number;
+  newestDocSummary: string;
+  skippedSample: string;
+}
+
 export interface FinanceFetchResult {
   items: FinanceExpenseTx[];
   rawDocCount: number;
   skippedCount: number;
+  diagnostics: FinanceDiagnosticInfo;
 }
 
 function isInternalTransfer(title: string, tag: string): boolean {
@@ -104,7 +115,33 @@ function formatDateWithTzOffset(ms: number, tzHours = 7): string {
   return `${y}-${m}-${d}`;
 }
 
-function extractDateFromUnknown(value: unknown, tzHours = 7): string {
+function parseIndonesianMonthDate(text: string, fallbackYearHint = ''): string {
+  const clean = text.trim();
+  if (!clean) return '';
+  // Matches "28 Des", "Sen, 28 Des 2026", "28 Desember 2026", etc.
+  const match = /(?:^|[,\s•|·-])(\d{1,2})\s+([A-Za-z]{3,})(?:\s+(20\d{2}))?/.exec(clean);
+  if (match) {
+    const day = match[1].padStart(2, '0');
+    const monthNum = MONTH_SHORT_TO_NUM[match[2].slice(0, 3).toLowerCase()];
+    const yearMatch = /\d{4}/.exec(match[3] || fallbackYearHint);
+    const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
+    if (monthNum) return `${year}-${monthNum}-${day}`;
+  }
+  // Matches "Des 28, 2026"
+  const revMatch = /(?:^|[,\s])([A-Za-z]{3,})\s+(\d{1,2})(?:[,\s]+(20\d{2}))?/.exec(clean);
+  if (revMatch) {
+    const monthNum = MONTH_SHORT_TO_NUM[revMatch[1].slice(0, 3).toLowerCase()];
+    if (monthNum) {
+      const day = revMatch[2].padStart(2, '0');
+      const yearMatch = /\d{4}/.exec(revMatch[3] || fallbackYearHint);
+      const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
+      return `${year}-${monthNum}-${day}`;
+    }
+  }
+  return '';
+}
+
+function extractDateFromUnknown(value: unknown, tzHours = 7, fallbackYearHint = ''): string {
   if (!value) return '';
   if (typeof value === 'string') {
     const clean = value.trim();
@@ -122,6 +159,8 @@ function extractDateFromUnknown(value: unknown, tzHours = 7): string {
     if (dmy) {
       return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
     }
+    const idDate = parseIndonesianMonthDate(clean, fallbackYearHint);
+    if (idDate) return idDate;
     return '';
   }
   if (typeof value === 'number' && value > 1_000_000_000) {
@@ -144,7 +183,42 @@ function extractDateFromUnknown(value: unknown, tzHours = 7): string {
   return '';
 }
 
+function getRawTimestampMs(raw: Record<string, unknown>): number {
+  const candidates = [
+    raw.createdAt,
+    raw.created_at,
+    raw.updatedAt,
+    raw.updated_at,
+    raw.timestamp,
+    raw.time,
+    raw.ts,
+  ];
+  for (const val of candidates) {
+    if (!val) continue;
+    if (typeof val === 'number' && val > 1_000_000_000) {
+      return val < 10_000_000_000 ? val * 1000 : val;
+    }
+    if (typeof val === 'string') {
+      const ms = Date.parse(val);
+      if (Number.isFinite(ms)) return ms;
+    }
+    if (typeof val === 'object') {
+      const obj = val as { toDate?: () => Date; seconds?: number };
+      if (typeof obj.toDate === 'function') {
+        try {
+          return obj.toDate().getTime();
+        } catch {
+          // ignore
+        }
+      }
+      if (typeof obj.seconds === 'number') return obj.seconds * 1000;
+    }
+  }
+  return 0;
+}
+
 function resolveTxDate(raw: Record<string, unknown>, tzHours = 7): string {
+  const monthKey = String(raw.monthKey || '');
   const dateCandidates = [
     raw.date,
     raw.dateKey,
@@ -156,32 +230,13 @@ function resolveTxDate(raw: Record<string, unknown>, tzHours = 7): string {
     raw.transactionDate,
   ];
   for (const cand of dateCandidates) {
-    const parsed = extractDateFromUnknown(cand, tzHours);
+    const parsed = extractDateFromUnknown(cand, tzHours, monthKey);
     if (parsed) return parsed;
   }
 
   const meta = String(raw.meta || '').trim();
-  const monthKey = String(raw.monthKey || '');
-  // Matches "28 Des", "Sen, 28 Des 2026", "28 Desember 2026", etc.
-  const match = /(?:^|[,\s•|·-])(\d{1,2})\s+([A-Za-z]{3,})(?:\s+(20\d{2}))?/.exec(meta);
-  if (match) {
-    const day = match[1].padStart(2, '0');
-    const monthNum = MONTH_SHORT_TO_NUM[match[2].slice(0, 3).toLowerCase()];
-    const yearMatch = /\d{4}/.exec(match[3] || monthKey);
-    const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
-    if (monthNum) return `${year}-${monthNum}-${day}`;
-  }
-  // Matches "Des 28, 2026"
-  const revMatch = /(?:^|[,\s])([A-Za-z]{3,})\s+(\d{1,2})(?:[,\s]+(20\d{2}))?/.exec(meta);
-  if (revMatch) {
-    const monthNum = MONTH_SHORT_TO_NUM[revMatch[1].slice(0, 3).toLowerCase()];
-    if (monthNum) {
-      const day = revMatch[2].padStart(2, '0');
-      const yearMatch = /\d{4}/.exec(revMatch[3] || monthKey);
-      const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
-      return `${year}-${monthNum}-${day}`;
-    }
-  }
+  const fromMeta = parseIndonesianMonthDate(meta, monthKey);
+  if (fromMeta) return fromMeta;
 
   // Relative date words inside meta ("Hari ini", "Kemarin")
   const metaLower = meta.toLowerCase();
@@ -202,7 +257,7 @@ function resolveTxDate(raw: Record<string, unknown>, tzHours = 7): string {
     raw.ts,
   ];
   for (const cand of tsCandidates) {
-    const parsed = extractDateFromUnknown(cand, tzHours);
+    const parsed = extractDateFromUnknown(cand, tzHours, monthKey);
     if (parsed) return parsed;
   }
   return '';
@@ -230,30 +285,59 @@ function parseAmount(raw: Record<string, unknown>): number {
   return 0;
 }
 
+function compactSample(raw: Record<string, unknown>): string {
+  const keys = ['date', 'meta', 'monthKey', 'amt', 'amount', 'type', 'isIncome', 'title'];
+  const parts: string[] = [];
+  for (const k of keys) {
+    if (raw[k] !== undefined && raw[k] !== null && raw[k] !== '') {
+      parts.push(`${k}=${String(raw[k]).slice(0, 28)}`);
+    }
+  }
+  return parts.join(', ') || `keys=[${Object.keys(raw).slice(0, 8).join(',')}]`;
+}
+
 function mapSnapshotDocs(
   docs: Array<{ id: string; data: () => unknown }>,
   tzHours = 7
 ): FinanceFetchResult {
   const list: FinanceExpenseTx[] = [];
   let skippedCount = 0;
+  let incomeCount = 0;
+  let transferCount = 0;
+  let skippedSample = '';
+  let newestTs = 0;
+  let newestDocSummary = '';
+
   docs.forEach((d) => {
     const raw = (d.data() || {}) as Record<string, unknown>;
+    const tsMs = getRawTimestampMs(raw);
+    if (tsMs > newestTs) {
+      newestTs = tsMs;
+      const dtStr = formatDateWithTzOffset(tsMs, tzHours);
+      newestDocSummary = `${dtStr} · ${compactSample(raw)}`;
+    }
     if (raw.isIncome === true || raw.type === 'income' || raw.kind === 'income') {
+      incomeCount += 1;
       return;
     }
     const title = String(
       raw.title || raw.name || raw.desc || raw.description || raw.note || raw.label || ''
     ).trim();
     const tag = String(raw.tag || raw.category || raw.kategori || '').trim();
-    if (isInternalTransfer(title, tag)) return;
+    if (isInternalTransfer(title, tag)) {
+      transferCount += 1;
+      return;
+    }
     const amount = parseAmount(raw);
     if (amount <= 0) {
       skippedCount += 1;
+      if (!skippedSample) skippedSample = compactSample(raw);
       return;
     }
     const date = resolveTxDate(raw, tzHours);
     if (!date) {
       skippedCount += 1;
+      if (!skippedSample) skippedSample = compactSample(raw);
       return;
     }
     list.push({
@@ -264,8 +348,27 @@ function mapSnapshotDocs(
       amount,
     });
   });
+
+  if (!newestDocSummary && list.length > 0) {
+    const top = [...list].sort((a, b) => b.date.localeCompare(a.date))[0];
+    newestDocSummary = `${top.date} · ${top.title} (${top.amount})`;
+  }
+
   list.sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
-  return { items: list, rawDocCount: docs.length, skippedCount };
+  return {
+    items: list,
+    rawDocCount: docs.length,
+    skippedCount,
+    diagnostics: {
+      rawDocCount: docs.length,
+      parsedExpenseCount: list.length,
+      skippedCount,
+      incomeCount,
+      transferCount,
+      newestDocSummary,
+      skippedSample,
+    },
+  };
 }
 
 export function subscribeFinanceAuth(cb: (user: User | null) => void): Unsubscribe {

@@ -7,7 +7,9 @@ import {
   FINANCE_PROJECT_ID,
   subscribeDailyExpenses,
   subscribeFinanceAuth,
+  type FinanceDiagnosticInfo,
   type FinanceExpenseTx,
+  type FinanceFetchResult,
 } from '../lib/finance';
 
 export interface FinanceExpensesState {
@@ -16,6 +18,7 @@ export interface FinanceExpensesState {
   expenses: FinanceExpenseTx[] | null;
   rawDocCount: number;
   skippedCount: number;
+  diagnostics: FinanceDiagnosticInfo | null;
   isConnecting: boolean;
   isRefreshing: boolean;
   lastSyncedAt: string | null;
@@ -36,6 +39,7 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
   const [expenses, setExpenses] = useState<FinanceExpenseTx[] | null>(null);
   const [rawDocCount, setRawDocCount] = useState(0);
   const [skippedCount, setSkippedCount] = useState(0);
+  const [diagnostics, setDiagnostics] = useState<FinanceDiagnosticInfo | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -49,21 +53,20 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
         setExpenses(null);
         setRawDocCount(0);
         setSkippedCount(0);
+        setDiagnostics(null);
         setLastSyncedAt(null);
       }
     });
     return () => unsub();
   }, []);
 
-  const applyResult = useCallback(
-    (res: { items: FinanceExpenseTx[]; rawDocCount: number; skippedCount: number }) => {
-      setExpenses(res.items);
-      setRawDocCount(res.rawDocCount);
-      setSkippedCount(res.skippedCount);
-      setLastSyncedAt(new Date().toISOString());
-    },
-    []
-  );
+  const applyResult = useCallback((res: FinanceFetchResult) => {
+    setExpenses(res.items);
+    setRawDocCount(res.rawDocCount);
+    setSkippedCount(res.skippedCount);
+    setDiagnostics(res.diagnostics);
+    setLastSyncedAt(new Date().toISOString());
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!financeUser) return;
@@ -144,6 +147,7 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
     setExpenses(null);
     setRawDocCount(0);
     setSkippedCount(0);
+    setDiagnostics(null);
     setLastSyncedAt(null);
     setErrorMsg(null);
   };
@@ -154,6 +158,7 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
     expenses,
     rawDocCount,
     skippedCount,
+    diagnostics,
     isConnecting,
     isRefreshing,
     lastSyncedAt,

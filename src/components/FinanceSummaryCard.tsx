@@ -70,6 +70,7 @@ export function FinanceSummaryCard({
     expenses,
     rawDocCount,
     skippedCount,
+    diagnostics,
     isConnecting,
     isRefreshing,
     lastSyncedAt,
@@ -80,6 +81,7 @@ export function FinanceSummaryCard({
   } = finance;
 
   const [expanded, setExpanded] = useState(false);
+  const [showDiag, setShowDiag] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [hideNumbers, setHideNumbers] = useState<boolean>(() => {
     try {
@@ -659,19 +661,49 @@ export function FinanceSummaryCard({
             </div>
           )}
           {/* Compact mobile-visible sync confirmation */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] text-[var(--muted)] tabular-nums">
-            <span className="truncate">
-              {financeUser.email || 'Terhubung'} · {rawDocCount} data
-              {latestTxDate ? ` · terbaru ${formatDateId(latestTxDate)}` : ''}
-            </span>
-            {lastSyncedAt && (
-              <span>
-                Sinkron{' '}
-                {new Date(lastSyncedAt).toLocaleTimeString('id-ID', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] text-[var(--muted)] tabular-nums">
+              <span className="truncate">
+                {financeUser.email || 'Terhubung'} · {rawDocCount} data
+                {latestTxDate ? ` · terbaru ${formatDateId(latestTxDate)}` : ''}
               </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDiag((v) => !v)}
+                  className="font-semibold underline decoration-dotted hover:text-[var(--ink)]"
+                >
+                  {showDiag ? 'Tutup detail' : 'Detail sync'}
+                </button>
+                {lastSyncedAt && (
+                  <span>
+                    Sinkron{' '}
+                    {new Date(lastSyncedAt).toLocaleTimeString('id-ID', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {showDiag && diagnostics && (
+              <div className="space-y-1 rounded-xl border border-[var(--line)] bg-white/50 p-2.5 font-mono text-[10px] leading-relaxed text-[var(--muted)] dark:bg-white/[0.04]">
+                <p>
+                  Total dokumen: <strong className="text-[var(--ink)]">{diagnostics.rawDocCount}</strong>{' '}
+                  · Pengeluaran: <strong className="text-[var(--ink)]">{diagnostics.parsedExpenseCount}</strong>{' '}
+                  · Pemasukan: {diagnostics.incomeCount} · Transfer: {diagnostics.transferCount} ·
+                  Dilewati: <strong className="text-[var(--ink)]">{diagnostics.skippedCount}</strong>
+                </p>
+                {diagnostics.newestDocSummary && (
+                  <p className="break-all">Terbaru di server: {diagnostics.newestDocSummary}</p>
+                )}
+                {diagnostics.skippedSample && (
+                  <p className="break-all text-amber-700 dark:text-amber-300">
+                    Contoh dilewati: {diagnostics.skippedSample}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </div>
