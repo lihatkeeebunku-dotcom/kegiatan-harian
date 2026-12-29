@@ -109,7 +109,10 @@ export function WellnessCard({
 
   const count = Math.max(0, Math.min(20, log[selectedDate] || 0));
   const ratio = Math.min(1, count / Math.max(1, target));
+  const pct = Math.round(ratio * 100);
   const ml = count * ML_PER_GLASS;
+  const targetMl = target * ML_PER_GLASS;
+  const goalReached = count >= target;
 
   const updateCount = (delta: number) => {
     setLog((prev) => {
@@ -170,104 +173,130 @@ export function WellnessCard({
   return (
     <section
       aria-label="Hidrasi dan Tidur Sesuai Shift"
-      className="dash-enter glass-card flex flex-col justify-between gap-4 rounded-[28px] p-5 sm:p-6"
+      className="dash-enter glass-card flex flex-col justify-between gap-5 rounded-[28px] p-5 sm:p-6"
     >
-      {/* Hydration Section */}
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-500 to-blue-600 text-white shadow-md ring-1 ring-white/30">
-              <Droplets className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-extrabold tracking-tight text-[var(--ink)]">
-                Hidrasi &amp; Tidur
-              </h2>
-              <p className="text-xs font-medium text-[var(--muted)]">
-                {formatDateId(selectedDate)}
-                {todayShift ? ` · ${SHIFT_NAMES[todayShift]}` : ''}
-              </p>
-            </div>
+      {/* Clean single-row header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Droplets className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+            <h2 className="truncate text-base font-extrabold tracking-tight text-[var(--ink)]">
+              Hidrasi &amp; Tidur
+            </h2>
           </div>
-
-          <button
-            type="button"
-            onClick={cycleTarget}
-            title="Ubah target gelas harian"
-            className="dash-spring rounded-xl bg-white/60 px-2.5 py-1.5 text-[11px] font-bold text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 active:scale-95"
-          >
-            Target {target} gls
-          </button>
+          <p className="mt-0.5 text-xs font-medium text-[var(--muted)]">
+            {formatDateId(selectedDate)}
+            {todayShift ? ` · ${SHIFT_NAMES[todayShift]}` : ''}
+          </p>
         </div>
 
-        <div className="mt-4 rounded-2xl border border-[var(--line)] bg-white/50 p-3.5 dark:bg-white/[0.04]">
-          <div className="flex items-baseline justify-between gap-2">
-            <div>
-              <span className="font-mono text-2xl font-extrabold tabular-nums text-[var(--ink)]">
+        <button
+          type="button"
+          onClick={cycleTarget}
+          title="Ubah target gelas harian"
+          className="dash-spring min-h-[36px] shrink-0 rounded-xl bg-black/[0.045] px-3 text-[11px] font-bold text-[var(--ink)] whitespace-nowrap hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] active:scale-95 tabular-nums"
+        >
+          Target {target} gls
+        </button>
+      </div>
+
+      {/* Matte Obsidian Hydration Balance Panel */}
+      <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0e192a] via-[#122239] to-[#152d49] p-5 text-white shadow-[0_18px_36px_-18px_rgba(14,25,42,0.55)] ring-1 ring-white/10">
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full blur-3xl transition-colors duration-500 ${
+            goalReached ? 'bg-emerald-400/30' : 'bg-sky-400/28'
+          }`}
+        />
+
+        <div className="relative z-10 flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-medium text-slate-300/90">
+              Asupan air · ~{new Intl.NumberFormat('id-ID').format(ml)} /{' '}
+              {new Intl.NumberFormat('id-ID').format(targetMl)} ml
+            </p>
+            <div className="mt-1.5 flex items-baseline gap-1.5">
+              <span className="font-mono text-3xl font-extrabold tracking-tight tabular-nums text-white sm:text-[34px]">
                 {count}
               </span>
-              <span className="ml-1 text-xs font-semibold text-[var(--muted)]">
-                / {target} gelas · ~{new Intl.NumberFormat('id-ID').format(ml)} ml
+              <span className="text-sm font-semibold text-slate-400 tabular-nums">
+                / {target} gelas
               </span>
             </div>
-            <span className="font-mono text-xs font-bold tabular-nums text-sky-600 dark:text-sky-300">
-              {Math.round(ratio * 100)}%
-            </span>
           </div>
 
-          {/* Capsule droplets */}
-          <div className="mt-2.5 flex gap-1">
-            {Array.from({ length: target }).map((_, i) => (
-              <span
-                key={i}
-                className={`h-2.5 flex-1 rounded-full transition-all duration-300 ${
-                  i < count
-                    ? 'bg-gradient-to-r from-sky-400 to-cyan-500 shadow-sm'
-                    : 'bg-black/[0.07] dark:bg-white/[0.1]'
-                }`}
-              />
-            ))}
+          <div className="shrink-0 text-right">
+            <p className="text-[10px] font-medium text-slate-400">Capaian</p>
+            <p
+              className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
+                goalReached ? 'text-emerald-300' : 'text-sky-300'
+              }`}
+            >
+              {pct}%
+            </p>
           </div>
+        </div>
 
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => updateCount(-1)}
-              disabled={count === 0}
-              aria-label="Kurangi 1 gelas"
-              className="dash-spring flex min-h-[42px] w-12 items-center justify-center rounded-xl bg-white/75 text-[var(--ink)] hover:bg-white disabled:opacity-40 dark:bg-white/10 dark:hover:bg-white/20 active:scale-95"
-            >
-              <Minus className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => updateCount(1)}
-              className="dash-spring flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 text-xs font-bold text-white shadow-sm hover:from-sky-400 hover:to-cyan-400 active:scale-[0.98]"
-            >
-              <Plus className="h-4 w-4" />
-              <span>{count >= target ? 'Tambah +1 Gelas' : 'Minum +1 Gelas'}</span>
-            </button>
-          </div>
+        {/* Segmented capsule progress */}
+        <div className="relative z-10 mt-4 flex gap-1">
+          {Array.from({ length: target }).map((_, i) => (
+            <span
+              key={i}
+              className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${
+                i < count
+                  ? goalReached
+                    ? 'bg-emerald-400'
+                    : 'bg-sky-400'
+                  : 'bg-white/14'
+              }`}
+            />
+          ))}
+        </div>
+
+        <div className="relative z-10 mt-4 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => updateCount(-1)}
+            disabled={count === 0}
+            aria-label="Kurangi 1 gelas"
+            className="dash-spring flex min-h-[42px] w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/18 disabled:opacity-35 active:scale-95"
+          >
+            <Minus className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => updateCount(1)}
+            className={`dash-spring flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl text-xs font-bold active:scale-[0.98] ${
+              goalReached
+                ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                : 'bg-white text-slate-900 hover:bg-sky-50'
+            }`}
+          >
+            <Plus className="h-4 w-4" />
+            <span>{goalReached ? 'Tambah +1 Gelas' : 'Minum +1 Gelas'}</span>
+          </button>
         </div>
       </div>
 
-      {/* Sleep Advice Section */}
-      <div className="flex flex-col gap-3 rounded-2xl bg-gradient-to-br from-indigo-500/12 via-violet-500/10 to-sky-500/10 p-4 ring-1 ring-indigo-300/35 dark:from-indigo-500/20 dark:via-violet-500/15 dark:to-sky-500/10 dark:ring-indigo-300/20">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2.5">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200">
+      {/* Unboxed hairline-divided Sleep Advice */}
+      <div className="space-y-3 border-t border-[var(--line)] pt-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
               <Moon className="h-4 w-4" />
             </span>
-            <div>
-              <p className="text-xs font-extrabold text-[var(--ink)]">{advice.headline}</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--muted)]">
-                {advice.detail}
-              </p>
+            <div className="min-w-0">
+              <p className="text-[13px] font-bold text-[var(--ink)]">{advice.headline}</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)]">{advice.detail}</p>
             </div>
           </div>
-          <span className="shrink-0 rounded-lg bg-white/70 px-2 py-1 font-mono text-xs font-bold tabular-nums text-indigo-700 dark:bg-white/10 dark:text-indigo-200">
-            {advice.bedtime}
-          </span>
+
+          <div className="shrink-0 text-right">
+            <p className="text-[10px] font-medium text-[var(--muted)]">Target</p>
+            <p className="font-mono text-base font-extrabold tabular-nums text-[var(--ink)]">
+              {advice.bedtime}
+            </p>
+          </div>
         </div>
 
         {onAddTask && (
@@ -275,10 +304,10 @@ export function WellnessCard({
             type="button"
             disabled={hasSleepReminder}
             onClick={handleCreateSleepReminder}
-            className={`dash-spring inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold active:scale-[0.98] ${
+            className={`dash-spring inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold active:scale-[0.98] ${
               hasSleepReminder
-                ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-200'
-                : 'bg-white/80 text-indigo-700 hover:bg-white dark:bg-white/12 dark:text-white dark:hover:bg-white/20'
+                ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                : 'bg-black/[0.045] text-[var(--ink)] hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.14]'
             }`}
           >
             {hasSleepReminder ? (

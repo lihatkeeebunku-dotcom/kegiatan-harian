@@ -1,15 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   BedDouble,
   Bell,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronUp,
-  Clock,
   MapPin,
-  Shield,
   Trophy,
 } from 'lucide-react';
 import type { DailyTask, ShiftCode, ShiftHoursMap } from '../types';
@@ -138,7 +137,7 @@ const INTER_FIXTURES_WIB: InterFixture[] = [
   },
 ];
 
-const ID_DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const ID_DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const ID_MONTHS = [
   'Jan',
   'Feb',
@@ -162,22 +161,26 @@ function getFixtureTimestampMs(f: InterFixture): number {
 function formatWibDate(dateWib: string): string {
   const [y, m, d] = dateWib.split('-').map(Number);
   const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
-  return `${ID_DAYS[dt.getUTCDay()]}, ${d} ${ID_MONTHS[(m || 1) - 1]} ${y}`;
+  return `${ID_DAYS[dt.getUTCDay()]}, ${d} ${ID_MONTHS[(m || 1) - 1]}`;
 }
 
 function formatMatchCountdown(targetMs: number, nowMs: number): string {
   const diffMin = Math.round((targetMs - nowMs) / 60_000);
   if (diffMin <= -120) return 'Selesai';
-  if (diffMin <= 0) return 'Sedang berlangsung';
+  if (diffMin <= 0) return 'Berlangsung';
   const days = Math.floor(diffMin / 1440);
   const hours = Math.floor((diffMin % 1440) / 60);
   const mins = diffMin % 60;
   if (days > 0) return `${days} hari lagi`;
-  if (hours > 0) return `${hours} jam ${mins} mnt lagi`;
-  return `${mins} menit lagi`;
+  if (hours > 0) return `${hours}j ${mins}m lagi`;
+  return `${mins} mnt lagi`;
 }
 
-function shiftKickoffMinutes(dateWib: string, timeWib: string, deltaMinutes: number): { date: string; time: string } {
+function shiftKickoffMinutes(
+  dateWib: string,
+  timeWib: string,
+  deltaMinutes: number
+): { date: string; time: string } {
   const [hh, mm] = timeWib.split(':').map(Number);
   const total = (hh || 0) * 60 + (mm || 0) + deltaMinutes;
   if (total < 0) {
@@ -205,24 +208,9 @@ function getShiftClashNote(f: InterFixture, shifts: Record<string, ShiftCode>): 
   if (hh >= 21 && sameDayShift === 'M') return 'Bentrok shift Malam';
   if (hh >= 14 && hh < 21 && sameDayShift === 'S') return 'Bentrok shift Siang';
   if (hh >= 7 && hh < 14 && sameDayShift === 'P') return 'Bentrok shift Pagi';
-  if (hh < 5 && sameDayShift === 'P') return 'Paginya ada shift Pagi!';
-  if (hh >= 23 && nextDayShift === 'P') return 'Besok pagi ada shift Pagi!';
+  if (hh < 5 && sameDayShift === 'P') return 'Paginya ada shift Pagi';
+  if (hh >= 23 && nextDayShift === 'P') return 'Besok pagi ada shift Pagi';
   return '';
-}
-
-function getShiftTagStyle(code: ShiftCode): string {
-  switch (code) {
-    case 'P':
-      return 'bg-[var(--shift-p)] text-[var(--shift-p-ink)]';
-    case 'S':
-      return 'bg-[var(--shift-s)] text-[var(--shift-s-ink)]';
-    case 'M':
-      return 'bg-[var(--shift-m)] text-[var(--shift-m-ink)]';
-    case 'L':
-      return 'bg-[var(--shift-l)] text-[var(--shift-l-ink)]';
-    default:
-      return '';
-  }
 }
 
 interface InterScheduleCardProps {
@@ -310,7 +298,7 @@ export function InterScheduleCard({
 
   const nextMatch = upcoming.list[0];
   const restMatches = upcoming.list.slice(1);
-  const visibleRest = expanded ? restMatches : restMatches.slice(0, compact ? 2 : 3);
+  const visibleRest = expanded ? restMatches : restMatches.slice(0, compact ? 3 : 4);
   const nextShift = nextMatch ? shifts[nextMatch.dateWib] || '' : '';
   const nextClash = nextMatch ? getShiftClashNote(nextMatch, shifts) : '';
   const nextSleepAdvice = nextMatch
@@ -323,107 +311,97 @@ export function InterScheduleCard({
       aria-label="Jadwal Inter Milan WIB"
       className="dash-enter glass-card rounded-[28px] p-5 sm:p-6"
     >
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0139A6] via-[#062466] to-[#0B1224] text-white shadow-md ring-1 ring-white/30">
-            <Shield className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-extrabold tracking-tight text-[var(--ink)]">
+      {/* Clean single-row header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+            <h2 className="truncate text-base font-extrabold tracking-tight text-[var(--ink)]">
               Jadwal Inter Milan
             </h2>
-            <p className="text-xs font-medium text-[var(--muted)]">
-              Semua waktu dalam <strong className="font-bold text-[var(--ink)]">WIB (UTC+7)</strong>
-            </p>
           </div>
+          <p className="mt-0.5 text-xs font-medium text-[var(--muted)]">
+            Semua waktu dalam WIB · UTC+7
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+
+        <div className="flex shrink-0 items-center gap-1.5">
           {onOpenAllMatches && (
             <button
               type="button"
               onClick={onOpenAllMatches}
-              className="dash-spring inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--accent)]/12 px-3 text-xs font-bold text-[var(--accent)] hover:bg-[var(--accent)]/20 active:scale-95"
+              className="dash-spring inline-flex h-10 items-center gap-1 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white whitespace-nowrap hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 active:scale-95"
             >
-              <Trophy className="h-3.5 w-3.5" />
               <span>Semua Bola</span>
-            </button>
-          )}
-          {restMatches.length > (compact ? 2 : 3) && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="dash-spring inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white/60 px-3.5 text-xs font-bold text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 active:scale-95"
-            >
-              <span>{expanded ? 'Ringkas' : `Lihat semua (${upcoming.list.length})`}</span>
-              {expanded ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Next Match Spotlight */}
+      {/* Matte Obsidian-Navy Next Match Hero Panel */}
       {nextMatch && (
-        <div className="mt-4 overflow-hidden rounded-[22px] bg-gradient-to-br from-[#0139A6] via-[#07266B] to-[#0B132B] p-4 text-white shadow-[0_14px_34px_-16px_rgba(1,57,166,0.58)] sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-sky-100/90">
-            <span>{nextMatch.competition}</span>
-            <span className="tabular-nums rounded-lg bg-white/16 px-2 py-0.5 font-bold text-white backdrop-blur-sm">
+        <div className="relative mt-4 overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0a1226] via-[#0e1f47] to-[#11285f] p-5 text-white shadow-[0_18px_36px_-18px_rgba(10,18,38,0.6)] ring-1 ring-white/10">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full bg-sky-500/28 blur-3xl"
+          />
+
+          <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-300">
+            <span className="truncate">{nextMatch.competition}</span>
+            <span className="shrink-0 font-mono font-bold tabular-nums text-sky-300">
               {formatMatchCountdown(getFixtureTimestampMs(nextMatch), upcoming.nowMs)}
             </span>
           </div>
 
-          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex flex-wrap items-baseline gap-2">
-                <span className="text-xl font-extrabold tracking-tight sm:text-2xl">
-                  {nextMatch.isHome
-                    ? `Inter Milan vs ${nextMatch.opponent}`
-                    : `${nextMatch.opponent} vs Inter Milan`}
-                </span>
-                {nextMatch.note && (
-                  <span className="text-xs font-bold text-amber-300">{nextMatch.note}</span>
-                )}
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-sky-100/85">
-                <span className="inline-flex items-center gap-1.5">
-                  <CalendarDays className="h-3.5 w-3.5" />
+          <div className="relative z-10 mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                {nextMatch.isHome
+                  ? `Inter vs ${nextMatch.opponent}`
+                  : `${nextMatch.opponent} vs Inter`}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-300">
+                <span className="inline-flex items-center gap-1">
+                  <CalendarDays className="h-3.5 w-3.5 shrink-0" />
                   {formatWibDate(nextMatch.dateWib)}
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5" />
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 shrink-0" />
                   {nextMatch.isHome ? 'Kandang' : 'Tandang'} · {nextMatch.venue}
                 </span>
-              </div>
+                {nextMatch.note && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-amber-300">{nextMatch.note}</span>
+                  </>
+                )}
+              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end sm:gap-1.5">
-              <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/16 px-3.5 py-2 font-mono text-lg font-semibold tabular-nums backdrop-blur-sm">
-                <Clock className="h-4 w-4 text-sky-200" />
-                <span>{nextMatch.timeWib ? `${nextMatch.timeWib} WIB` : 'TBA WIB'}</span>
-              </div>
+            <div className="shrink-0 sm:text-right">
+              <p className="font-mono text-3xl font-extrabold leading-none tracking-tight tabular-nums text-white">
+                {nextMatch.timeWib || 'TBA'}
+                <span className="ml-1 text-xs font-semibold text-slate-400">WIB</span>
+              </p>
               {nextShift && (
-                <span
-                  className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${getShiftTagStyle(nextShift)}`}
-                >
-                  Shift kamu: {SHIFT_NAMES[nextShift]}
-                </span>
+                <p className="mt-1 text-[11px] font-semibold text-slate-300">
+                  Shift kamu: <span className="text-white">{SHIFT_NAMES[nextShift]}</span>
+                </p>
               )}
             </div>
           </div>
 
           {(nextClash || (onAddTask && nextMatch.timeWib)) && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3">
+            <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
               {nextClash ? (
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   <span>{nextClash}</span>
                 </span>
               ) : (
-                <span className="text-[11px] text-sky-100/75">Tidak bentrok dengan jadwal shift</span>
+                <span className="text-[11px] text-slate-400">Aman dari jadwal shift</span>
               )}
 
               {onAddTask && nextMatch.timeWib && (
@@ -431,10 +409,10 @@ export function InterScheduleCard({
                   type="button"
                   disabled={nextReminded}
                   onClick={() => handleRemind(nextMatch)}
-                  className={`dash-spring inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold active:scale-95 ${
+                  className={`dash-spring inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-[11px] font-bold active:scale-95 ${
                     nextReminded
-                      ? 'bg-emerald-400/25 text-emerald-100'
-                      : 'bg-white text-[#0139A6] hover:bg-sky-50'
+                      ? 'bg-emerald-400/20 text-emerald-200'
+                      : 'bg-white text-slate-900 hover:bg-sky-50'
                   }`}
                 >
                   {nextReminded ? (
@@ -452,68 +430,56 @@ export function InterScheduleCard({
               )}
             </div>
           )}
+
           {nextSleepAdvice && (
-            <div
-              className={`mt-3 flex items-start gap-2 rounded-xl px-3 py-2 text-[11px] leading-snug ${
-                nextSleepAdvice.severity === 'warn'
-                  ? 'bg-amber-400/18 text-amber-100 ring-1 ring-amber-300/30'
-                  : 'bg-white/12 text-sky-100'
-              }`}
-            >
-              <BedDouble className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <div className="relative z-10 mt-3 flex items-start gap-2 border-t border-white/10 pt-2.5 text-[11px] leading-snug text-slate-300">
+              <BedDouble
+                className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                  nextSleepAdvice.severity === 'warn' ? 'text-amber-300' : 'text-sky-300'
+                }`}
+              />
               <div>
-                <p className="font-bold">{nextSleepAdvice.headline}</p>
-                <p className="opacity-90">{nextSleepAdvice.tip}</p>
+                <p className="font-semibold text-white">{nextSleepAdvice.headline}</p>
+                <p className="opacity-85">{nextSleepAdvice.tip}</p>
               </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Upcoming List */}
+      {/* Clean hairline-divided upcoming matches list */}
       {visibleRest.length > 0 && (
-        <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-          {visibleRest.map((m) => {
-            const myShift = shifts[m.dateWib] || '';
-            const clash = getShiftClashNote(m, shifts);
-            const reminded = remindedIds.has(m.id);
-            return (
-              <div
-                key={m.id}
-                className="flex flex-col justify-between gap-2 rounded-2xl border border-[var(--line)] bg-white/50 p-3.5 transition-colors hover:bg-white/75 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--muted)]">
-                    <span className="truncate">{m.competition}</span>
-                    {myShift && (
-                      <span
-                        className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${getShiftTagStyle(myShift)}`}
-                      >
-                        {SHIFT_NAMES[myShift]}
-                      </span>
+        <div className="mt-4 border-t border-[var(--line)]">
+          <div className="divide-y divide-[var(--line)]">
+            {visibleRest.map((m) => {
+              const myShift = shifts[m.dateWib] || '';
+              const clash = getShiftClashNote(m, shifts);
+              const reminded = remindedIds.has(m.id);
+              return (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between gap-3 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-bold text-[var(--ink)]">
+                      {m.isHome ? `Inter vs ${m.opponent}` : `${m.opponent} vs Inter`}
+                      {m.note ? ` · ${m.note}` : ''}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-[var(--muted)]">
+                      {formatWibDate(m.dateWib)} · {m.competition}
+                      {myShift ? ` · ${SHIFT_NAMES[myShift]}` : ''}
+                    </p>
+                    {clash && (
+                      <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        <span>{clash}</span>
+                      </p>
                     )}
                   </div>
-                  <p className="mt-1 text-sm font-bold leading-snug text-[var(--ink)]">
-                    {m.isHome ? `Inter vs ${m.opponent}` : `${m.opponent} vs Inter`}
-                  </p>
-                  {m.note && (
-                    <p className="mt-0.5 text-[11px] font-semibold text-[#0139A6] dark:text-sky-300">
-                      {m.note}
-                    </p>
-                  )}
-                  {clash && (
-                    <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-300">
-                      <AlertTriangle className="h-3 w-3 shrink-0" />
-                      <span>{clash}</span>
-                    </p>
-                  )}
-                </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] pt-2 text-xs">
-                  <span className="text-[var(--muted)]">{formatWibDate(m.dateWib)}</span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-semibold tabular-nums text-[var(--ink)]">
-                      {m.timeWib ? `${m.timeWib} WIB` : 'TBA'}
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono text-xs font-bold tabular-nums text-[var(--ink)]">
+                      {m.timeWib ? m.timeWib : 'TBA'}
                       {m.provisional ? '*' : ''}
                     </span>
                     {onAddTask && m.timeWib && (
@@ -527,30 +493,44 @@ export function InterScheduleCard({
                             ? `Pengingat ${m.opponent} sudah aktif`
                             : `Ingatkan pertandingan melawan ${m.opponent}`
                         }
-                        className={`dash-spring flex h-7 w-7 items-center justify-center rounded-lg active:scale-90 ${
+                        className={`dash-spring flex h-9 w-9 items-center justify-center rounded-xl active:scale-90 ${
                           reminded
-                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                            : 'bg-white/80 text-[#0139A6] hover:bg-white dark:bg-white/10 dark:text-sky-300 dark:hover:bg-white/20'
+                            ? 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300'
+                            : 'bg-black/[0.045] text-[var(--ink)] hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.14]'
                         }`}
                       >
                         {reminded ? (
-                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                          <Check className="h-4 w-4 stroke-[2.5]" />
                         ) : (
-                          <Bell className="h-3.5 w-3.5" />
+                          <Bell className="h-4 w-4" />
                         )}
                       </button>
                     )}
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+
+          {restMatches.length > (compact ? 3 : 4) && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="mt-1 inline-flex min-h-[38px] w-full items-center justify-center gap-1 rounded-xl text-xs font-bold text-[var(--muted)] transition-colors hover:bg-black/[0.03] hover:text-[var(--ink)] dark:hover:bg-white/[0.05]"
+            >
+              <span>{expanded ? 'Ringkas' : `Lihat semua (${upcoming.list.length})`}</span>
+              {expanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
         </div>
       )}
 
-      <p className="mt-3 text-[11px] text-[var(--muted)]">
-        *Jam bertanda bintang masih perkiraan &amp; jadwal Februari bertanda TBA menunggu konfirmasi
-        resmi liga.
+      <p className="mt-2.5 text-[11px] text-[var(--muted)]">
+        *Jam bertanda bintang masih perkiraan &amp; jadwal TBA menunggu konfirmasi resmi liga.
       </p>
     </section>
   );
