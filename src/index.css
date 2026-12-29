@@ -415,4 +415,11 @@ body {
   will-change: transform, opacity;
 }
 
+.owntracks-map-dark .leaflet-tile-pane {
+  filter: brightness(0.86) invert(1) contrast(0.92) hue-rotate(195deg) saturate(0.72);
+}
 
+.owntracks-stop-marker {
+  background: transparent;
+  border: none;
+}

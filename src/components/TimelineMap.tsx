@@ -19,8 +19,7 @@ interface TimelineMapProps {
   isDark: boolean;
 }
 
-const LIGHT_TILES = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-const DARK_TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 export function TimelineMap({
   routeCoords,
@@ -33,55 +32,49 @@ export function TimelineMap({
 }: TimelineMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const overlayLayerRef = useRef<L.LayerGroup | null>(null);
   const markersByIdRef = useRef<Map<string, L.Marker>>(new Map());
   const onSelectRef = useRef(onSelectStay);
   onSelectRef.current = onSelectStay;
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once with free OpenStreetMap tiles (no API key required)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, {
+    const el = containerRef.current;
+    const map = L.map(el, {
       center: fallbackCenter,
-      zoom: 13,
+      zoom: 15,
       zoomControl: true,
       attributionControl: true,
     });
-    const tiles = L.tileLayer(isDark ? DARK_TILES : LIGHT_TILES, {
+    L.tileLayer(OSM_TILES, {
       maxZoom: 19,
-      subdomains: 'abcd',
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
     const overlays = L.layerGroup().addTo(map);
 
     mapRef.current = map;
-    tileLayerRef.current = tiles;
     overlayLayerRef.current = overlays;
 
+    const resizeTimer = window.setTimeout(() => map.invalidateSize(), 120);
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            map.invalidateSize();
+          })
+        : null;
+    observer?.observe(el);
+
     return () => {
+      window.clearTimeout(resizeTimer);
+      observer?.disconnect();
       map.remove();
       mapRef.current = null;
-      tileLayerRef.current = null;
       overlayLayerRef.current = null;
       markersByIdRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Swap tile theme smoothly on dark/light toggle
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
-    tileLayerRef.current = L.tileLayer(isDark ? DARK_TILES : LIGHT_TILES, {
-      maxZoom: 19,
-      subdomains: 'abcd',
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-    }).addTo(map);
-  }, [isDark]);
 
   // Draw route polyline and numbered stop markers
   useEffect(() => {
@@ -210,7 +203,9 @@ export function TimelineMap({
   return (
     <div
       ref={containerRef}
-      className="relative z-0 h-[300px] w-full overflow-hidden rounded-2xl border border-[var(--line)] sm:h-[360px] lg:h-[400px]"
+      className={`relative z-0 h-[300px] w-full overflow-hidden rounded-2xl border border-[var(--line)] sm:h-[360px] lg:h-[400px] ${
+        isDark ? 'owntracks-map-dark' : ''
+      }`}
       aria-label="Peta rute perjalanan harian"
     />
   );
