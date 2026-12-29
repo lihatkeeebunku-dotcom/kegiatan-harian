@@ -1,18 +1,32 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
+  BarChart3,
+  Car,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  ExternalLink,
+  Coffee,
   Eye,
   EyeOff,
+  Gamepad2,
+  HeartPulse,
+  Home,
   Link2,
   LogOut,
+  PieChart,
   ReceiptText,
   RefreshCw,
+  ShoppingBag,
   SlidersHorizontal,
+  Smartphone,
+  TrendingDown,
+  TrendingUp,
+  Utensils,
+  Wallet,
+  Zap,
 } from 'lucide-react';
 import { FINANCE_PROJECT_ID } from '../lib/finance';
 import { formatDateId, shiftDateDays } from '../lib/storage';
@@ -23,13 +37,17 @@ const LIMIT_PRESETS = [50_000, 100_000, 150_000, 250_000];
 const LIMIT_STORAGE_KEY = 'jaga_finance_daily_limit';
 const APP_URL_STORAGE_KEY = 'jaga_finance_app_url';
 
+function formatRupiahNumber(value: number): string {
+  return new Intl.NumberFormat('id-ID').format(Math.round(Math.abs(value)));
+}
+
 function formatRupiah(value: number): string {
-  return `Rp ${new Intl.NumberFormat('id-ID').format(Math.round(Math.abs(value)))}`;
+  return `Rp ${formatRupiahNumber(value)}`;
 }
 
 function formatCompactRupiah(value: number): string {
   const abs = Math.abs(value);
-  if (abs >= 1_000_000) return `${(abs / 1_000_000).toFixed(1)}jt`;
+  if (abs >= 1_000_000) return `${(abs / 1_000_000).toFixed(1).replace('.0', '')}jt`;
   if (abs >= 1_000) return `${Math.round(abs / 1_000)}rb`;
   return `${Math.round(abs)}`;
 }
@@ -38,6 +56,11 @@ function getShortDayLabel(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
   return SHORT_DAYS[dt.getUTCDay()];
+}
+
+function getDayNumber(isoDate: string): string {
+  const parts = isoDate.split('-');
+  return String(Number(parts[2] || 0));
 }
 
 function sanitizeHttpUrl(raw: string): string {
@@ -51,6 +74,84 @@ function sanitizeHttpUrl(raw: string): string {
   } catch {
     return '';
   }
+}
+
+type CategoryVisual = {
+  Icon: typeof Wallet;
+  tintClass: string;
+  barClass: string;
+};
+
+function getCategoryVisual(tag: string, title = ''): CategoryVisual {
+  const text = `${tag} ${title}`.toLowerCase();
+  if (/\b(kopi|coffee|cafe|kafe|boba|teh|minum|drink)\b/.test(text)) {
+    return {
+      Icon: Coffee,
+      tintClass: 'bg-amber-500/12 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
+      barClass: 'bg-amber-500 dark:bg-amber-400',
+    };
+  }
+  if (/\b(makan|food|meal|kuliner|jajan|snack|sarapan|lunch|dinner|resto|warung|bakso|mie|nasi|ayam|soto|sate|gofood|grabfood|shopeefood|kantin|roti)\b/.test(text)) {
+    return {
+      Icon: Utensils,
+      tintClass: 'bg-orange-500/12 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300',
+      barClass: 'bg-orange-500 dark:bg-orange-400',
+    };
+  }
+  if (/\b(bensin|bbm|parkir|tol|ojol|gojek|grab|maxim|transport|motor|mobil|service|servis|kereta|bus|taxi|taksi)\b/.test(text)) {
+    return {
+      Icon: Car,
+      tintClass: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300',
+      barClass: 'bg-sky-500 dark:bg-sky-400',
+    };
+  }
+  if (/\b(belanja|shopping|market|indomaret|alfamart|supermarket|tokopedia|shopee|lazada|baju|sepatu|fashion|kebutuhan)\b/.test(text)) {
+    return {
+      Icon: ShoppingBag,
+      tintClass: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300',
+      barClass: 'bg-violet-500 dark:bg-violet-400',
+    };
+  }
+  if (/\b(listrik|pln|air|pdam|tagihan|bill|iuran|pajak|wifi|internet|indihome)\b/.test(text)) {
+    return {
+      Icon: Zap,
+      tintClass: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300',
+      barClass: 'bg-emerald-500 dark:bg-emerald-400',
+    };
+  }
+  if (/\b(pulsa|kuota|paket\s*data|telkomsel|indosat|xl|tri|smartfren|hp|langganan|netflix|spotify|youtube)\b/.test(text)) {
+    return {
+      Icon: Smartphone,
+      tintClass: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300',
+      barClass: 'bg-indigo-500 dark:bg-indigo-400',
+    };
+  }
+  if (/\b(obat|apotek|dokter|rs|klinik|sehat|kesehatan|vitamin|bpjs)\b/.test(text)) {
+    return {
+      Icon: HeartPulse,
+      tintClass: 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300',
+      barClass: 'bg-rose-500 dark:bg-rose-400',
+    };
+  }
+  if (/\b(rumah|kos|kontrakan|sewa|furniture|perabot)\b/.test(text)) {
+    return {
+      Icon: Home,
+      tintClass: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300',
+      barClass: 'bg-teal-500 dark:bg-teal-400',
+    };
+  }
+  if (/\b(game|hiburan|nonton|bioskop|tiket|wisata|hobi)\b/.test(text)) {
+    return {
+      Icon: Gamepad2,
+      tintClass: 'bg-fuchsia-500/12 text-fuchsia-700 dark:bg-fuchsia-400/15 dark:text-fuchsia-300',
+      barClass: 'bg-fuchsia-500 dark:bg-fuchsia-400',
+    };
+  }
+  return {
+    Icon: Wallet,
+    tintClass: 'bg-slate-500/10 text-slate-700 dark:bg-white/10 dark:text-slate-200',
+    barClass: 'bg-slate-500 dark:bg-slate-400',
+  };
 }
 
 export function FinanceSummaryCard({
@@ -81,6 +182,7 @@ export function FinanceSummaryCard({
   } = finance;
 
   const [expanded, setExpanded] = useState(false);
+  const [insightTab, setInsightTab] = useState<'trend' | 'category'>('trend');
   const [showDiag, setShowDiag] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [hideNumbers, setHideNumbers] = useState<boolean>(() => {
@@ -214,45 +316,72 @@ export function FinanceSummaryCard({
     window.setTimeout(() => setSettingsNote(''), 2500);
   };
 
-  const { dayItems, dayTotal, last7Days, avg7, latestTxDate } = useMemo(() => {
-    const all = expenses || [];
-    const byDate: Record<string, number> = {};
-    let latest = '';
-    for (const tx of all) {
-      byDate[tx.date] = (byDate[tx.date] || 0) + tx.amount;
-      if (tx.date > latest) latest = tx.date;
-    }
+  const { dayItems, dayTotal, last7Days, total7, avg7, avgLinePct, latestTxDate, categoryRows } =
+    useMemo(() => {
+      const all = expenses || [];
+      const byDate: Record<string, number> = {};
+      let latest = '';
+      for (const tx of all) {
+        byDate[tx.date] = (byDate[tx.date] || 0) + tx.amount;
+        if (tx.date > latest) latest = tx.date;
+      }
 
-    const items = all.filter((tx) => tx.date === selectedDate);
-    const total = byDate[selectedDate] || 0;
+      const items = all.filter((tx) => tx.date === selectedDate);
+      const total = byDate[selectedDate] || 0;
 
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const d = shiftDateDays(selectedDate, i - 6);
-      return { date: d, label: getShortDayLabel(d), total: byDate[d] || 0 };
-    });
-    const maxVal = Math.max(...days.map((x) => x.total), dailyLimit > 0 ? dailyLimit : 0, 1);
-    const total7 = days.reduce((sum, x) => sum + x.total, 0);
+      const dateSet = new Set<string>();
+      const days = Array.from({ length: 7 }, (_, i) => {
+        const d = shiftDateDays(selectedDate, i - 6);
+        dateSet.add(d);
+        return {
+          date: d,
+          label: getShortDayLabel(d),
+          dayNum: getDayNumber(d),
+          total: byDate[d] || 0,
+        };
+      });
 
-    return {
-      dayItems: items,
-      dayTotal: total,
-      last7Days: days.map((x) => ({ ...x, pct: Math.round((x.total / maxVal) * 100) })),
-      avg7: total7 / 7,
-      latestTxDate: latest,
-    };
-  }, [expenses, selectedDate, dailyLimit]);
+      const sum7 = days.reduce((sum, x) => sum + x.total, 0);
+      const average7 = sum7 / 7;
+      const maxVal = Math.max(...days.map((x) => x.total), dailyLimit > 0 ? dailyLimit : 0, 1);
+
+      // Build category breakdown for the selected 7-day window
+      const byCat: Record<string, { tag: string; amount: number; count: number; sampleTitle: string }> = {};
+      for (const tx of all) {
+        if (!dateSet.has(tx.date)) continue;
+        const catKey = (tx.tag || 'Lainnya').trim();
+        if (!byCat[catKey]) {
+          byCat[catKey] = { tag: catKey, amount: 0, count: 0, sampleTitle: tx.title };
+        }
+        byCat[catKey].amount += tx.amount;
+        byCat[catKey].count += 1;
+      }
+      const catList = Object.values(byCat)
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 5)
+        .map((c) => ({
+          ...c,
+          pct: sum7 > 0 ? Math.round((c.amount / sum7) * 100) : 0,
+        }));
+
+      return {
+        dayItems: items,
+        dayTotal: total,
+        last7Days: days.map((x) => ({ ...x, pct: Math.round((x.total / maxVal) * 100) })),
+        total7: sum7,
+        avg7: average7,
+        avgLinePct: average7 > 0 ? Math.min(95, Math.round((average7 / maxVal) * 100)) : 0,
+        latestTxDate: latest,
+        categoryRows: catList,
+      };
+    }, [expenses, selectedDate, dailyLimit]);
 
   const limitRatio = dailyLimit > 0 ? dayTotal / dailyLimit : 0;
   const isOverLimit = dailyLimit > 0 && dayTotal > dailyLimit;
   const isNearLimit = dailyLimit > 0 && !isOverLimit && limitRatio >= 0.8;
+  const diffFromAvg = avg7 > 0 ? Math.round(((dayTotal - avg7) / avg7) * 100) : 0;
 
-  const heroGradient = isOverLimit
-    ? 'bg-gradient-to-br from-rose-600 via-red-600 to-rose-700 shadow-[0_14px_34px_-16px_rgba(225,29,72,0.62)]'
-    : isNearLimit
-      ? 'bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 shadow-[0_14px_34px_-16px_rgba(245,158,11,0.52)]'
-      : 'bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500 shadow-[0_14px_34px_-16px_rgba(244,63,94,0.48)]';
-
-  const visibleItems = expanded ? dayItems : dayItems.slice(0, compact ? 2 : 4);
+  const visibleItems = expanded ? dayItems : dayItems.slice(0, compact ? 3 : 5);
   const showMoney = (val: number, short = false) => {
     if (hideNumbers) return short ? '•••' : 'Rp ••••••';
     return short ? formatCompactRupiah(val) : formatRupiah(val);
@@ -263,86 +392,67 @@ export function FinanceSummaryCard({
       aria-label="Pengeluaran Harian"
       className="dash-enter glass-card flex flex-col justify-between rounded-[28px] p-5 sm:p-6"
     >
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500 text-white shadow-md ring-1 ring-white/30">
-            <ReceiptText className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-extrabold tracking-tight text-[var(--ink)]">
+      {/* Clean single-row header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <ReceiptText className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+            <h2 className="truncate text-base font-extrabold tracking-tight text-[var(--ink)]">
               Pengeluaran Harian
             </h2>
-            {onSelectDate ? (
-              <div className="mt-0.5 flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => shiftDay(-1)}
-                  aria-label="Hari sebelumnya"
-                  className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/60 text-[var(--muted)] hover:bg-white hover:text-[var(--ink)] dark:bg-white/10 dark:hover:bg-white/20 active:scale-90"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <span className="min-w-[82px] text-center text-xs font-semibold text-[var(--muted)]">
-                  {formatDateId(selectedDate)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => shiftDay(1)}
-                  aria-label="Hari berikutnya"
-                  className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/60 text-[var(--muted)] hover:bg-white hover:text-[var(--ink)] dark:bg-white/10 dark:hover:bg-white/20 active:scale-90"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ) : (
-              <p className="text-xs font-medium text-[var(--muted)]">{formatDateId(selectedDate)}</p>
-            )}
           </div>
+          {onSelectDate ? (
+            <div className="mt-1 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => shiftDay(-1)}
+                aria-label="Hari sebelumnya"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)] dark:hover:bg-white/10 active:scale-90"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="min-w-[82px] text-center text-xs font-semibold text-[var(--muted)] tabular-nums">
+                {formatDateId(selectedDate)}
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftDay(1)}
+                aria-label="Hari berikutnya"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-black/[0.05] hover:text-[var(--ink)] dark:hover:bg-white/10 active:scale-90"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <p className="mt-0.5 text-xs font-medium text-[var(--muted)]">
+              {formatDateId(selectedDate)}
+            </p>
+          )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {financeAppUrl ? (
             <a
               href={financeAppUrl}
               target="_blank"
               rel="noopener noreferrer"
               title="Catat transaksi di Executive Finansial"
-              className="dash-spring inline-flex h-9 items-center gap-1 rounded-xl bg-white/65 px-2.5 text-[11px] font-bold text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 active:scale-95"
+              className="dash-spring inline-flex h-10 items-center gap-1 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white whitespace-nowrap hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 active:scale-95"
             >
               <span>Catat</span>
-              <ExternalLink className="h-3.5 w-3.5" />
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           ) : (
             <button
               type="button"
               onClick={() => setShowSettings(true)}
               title="Atur tautan cepat Executive Finansial"
-              className="dash-spring inline-flex h-9 items-center gap-1 rounded-xl bg-white/65 px-2.5 text-[11px] font-bold text-[var(--muted)] hover:bg-white hover:text-[var(--ink)] dark:bg-white/10 dark:hover:bg-white/20 active:scale-95"
+              className="dash-spring inline-flex h-10 items-center gap-1 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white whitespace-nowrap hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 active:scale-95"
             >
               <span>Catat</span>
-              <ExternalLink className="h-3.5 w-3.5" />
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setLimitDraft(dailyLimit > 0 ? String(dailyLimit) : '');
-              setUrlDraft(financeAppUrl);
-              setSettingsNote('');
-              setShowSettings((v) => !v);
-            }}
-            aria-label="Atur batas pengeluaran harian"
-            title="Batas harian & tautan"
-            className={`dash-spring flex h-9 w-9 items-center justify-center rounded-xl active:scale-90 ${
-              showSettings
-                ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                : 'bg-white/60 text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20'
-            }`}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-          </button>
 
           {financeUser && (
             <>
@@ -356,7 +466,7 @@ export function FinanceSummaryCard({
                     ? `Segarkan dari server (terakhir ${new Date(lastSyncedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })})`
                     : 'Segarkan dari server'
                 }
-                className="dash-spring flex h-9 w-9 items-center justify-center rounded-xl bg-white/60 text-[var(--ink)] hover:bg-white disabled:opacity-50 dark:bg-white/10 dark:hover:bg-white/20 active:scale-90"
+                className="dash-spring flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink)] transition-colors hover:bg-black/[0.05] disabled:opacity-50 dark:hover:bg-white/10 active:scale-90"
               >
                 <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
               </button>
@@ -364,29 +474,39 @@ export function FinanceSummaryCard({
                 type="button"
                 onClick={togglePrivacy}
                 aria-label={hideNumbers ? 'Tampilkan nominal' : 'Sembunyikan nominal'}
-                className="dash-spring flex h-9 w-9 items-center justify-center rounded-xl bg-white/60 text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 active:scale-90"
+                className="dash-spring flex h-10 w-10 items-center justify-center rounded-xl text-[var(--ink)] transition-colors hover:bg-black/[0.05] dark:hover:bg-white/10 active:scale-90"
               >
                 {hideNumbers ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
               </button>
-              <button
-                type="button"
-                onClick={disconnect}
-                aria-label="Putuskan koneksi keuangan"
-                title="Putuskan koneksi"
-                className="dash-spring flex h-9 w-9 items-center justify-center rounded-xl bg-white/60 text-[var(--muted)] hover:bg-rose-500/15 hover:text-rose-600 dark:bg-white/10 dark:hover:bg-rose-500/20 dark:hover:text-rose-300 active:scale-90"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
             </>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setLimitDraft(dailyLimit > 0 ? String(dailyLimit) : '');
+              setUrlDraft(financeAppUrl);
+              setSettingsNote('');
+              setShowSettings((v) => !v);
+            }}
+            aria-label="Atur batas pengeluaran harian"
+            title="Batas harian & pengaturan"
+            className={`dash-spring flex h-10 w-10 items-center justify-center rounded-xl transition-colors active:scale-90 ${
+              showSettings
+                ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                : 'text-[var(--ink)] hover:bg-black/[0.05] dark:hover:bg-white/10'
+            }`}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
-      {/* Inline Settings: Daily Limit & Quick Link */}
+      {/* Inline Settings: Daily Limit, Quick Link & Disconnect */}
       {showSettings && (
         <form
           onSubmit={saveSettings}
-          className="mt-3 space-y-3 rounded-2xl border border-[var(--line)] bg-white/60 p-3.5 text-xs dark:bg-white/[0.05]"
+          className="mt-4 space-y-3.5 rounded-2xl bg-black/[0.03] p-4 text-xs dark:bg-white/[0.05]"
         >
           <div>
             <label className="block font-bold text-[var(--ink)]">
@@ -398,7 +518,7 @@ export function FinanceSummaryCard({
               placeholder="Contoh: 100000 (kosongkan untuk nonaktif)"
               value={limitDraft}
               onChange={(e) => setLimitDraft(e.target.value)}
-              className="mt-1 min-h-[38px] w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--ink)]"
+              className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[var(--line)] bg-[var(--surface-solid)] px-3 font-mono text-xs text-[var(--ink)] outline-none focus:border-[var(--accent)]"
             />
             <div className="mt-2 flex flex-wrap gap-1.5">
               {LIMIT_PRESETS.map((preset) => (
@@ -406,9 +526,9 @@ export function FinanceSummaryCard({
                   key={preset}
                   type="button"
                   onClick={() => applyLimit(preset)}
-                  className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                  className={`min-h-[34px] rounded-lg px-3 font-mono text-[11px] font-bold transition-colors ${
                     dailyLimit === preset
-                      ? 'bg-rose-500 text-white'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                       : 'bg-white/75 text-[var(--ink)] hover:bg-white dark:bg-white/10 dark:hover:bg-white/20'
                   }`}
                 >
@@ -419,7 +539,7 @@ export function FinanceSummaryCard({
                 <button
                   type="button"
                   onClick={() => applyLimit(0)}
-                  className="rounded-lg bg-white/60 px-2.5 py-1 text-[11px] font-semibold text-[var(--muted)] hover:text-rose-600 dark:bg-white/10"
+                  className="min-h-[34px] rounded-lg px-2.5 text-[11px] font-semibold text-[var(--muted)] hover:text-rose-600"
                 >
                   Hapus batas
                 </button>
@@ -436,38 +556,54 @@ export function FinanceSummaryCard({
               placeholder="https://keuangan-anda.vercel.app"
               value={urlDraft}
               onChange={(e) => setUrlDraft(e.target.value)}
-              className="mt-1 min-h-[38px] w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 text-xs text-[var(--ink)]"
+              className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[var(--line)] bg-[var(--surface-solid)] px-3 text-xs text-[var(--ink)] outline-none focus:border-[var(--accent)]"
             />
             <p className="mt-1 text-[11px] text-[var(--muted)]">
               Dipakai oleh tombol <strong>Catat</strong> untuk langsung membuka aplikasi keuangan.
             </p>
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-[var(--muted)]">{settingsNote}</span>
-            <button
-              type="submit"
-              className="min-h-[34px] rounded-xl bg-[var(--accent)] px-3.5 text-[11px] font-bold text-[var(--on-accent)] hover:bg-[var(--accent-hover)]"
-            >
-              Simpan
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
+            {financeUser ? (
+              <button
+                type="button"
+                onClick={disconnect}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Putuskan akun</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2.5">
+              {settingsNote && (
+                <span className="text-[11px] font-medium text-[var(--muted)]">{settingsNote}</span>
+              )}
+              <button
+                type="submit"
+                className="min-h-[38px] rounded-xl bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+              >
+                Simpan
+              </button>
+            </div>
           </div>
         </form>
       )}
 
       {/* Not Connected State */}
       {authReady && !financeUser && (
-        <div className="mt-4 flex flex-col gap-3 rounded-[22px] border border-dashed border-[var(--line)] bg-white/45 p-4 dark:bg-white/[0.04]">
+        <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-black/[0.025] p-5 dark:bg-white/[0.04]">
           <p className="text-xs leading-relaxed text-[var(--muted)]">
             Hubungkan akun Google yang sama dengan aplikasi{' '}
             <strong className="font-semibold text-[var(--ink)]">Executive Finansial</strong> untuk
-            menampilkan ringkasan pengeluaran harian Anda di sini (<em>read-only</em>).
+            menampilkan ringkasan pengeluaran harian Anda secara otomatis (<em>read-only</em>).
           </p>
           <button
             type="button"
             disabled={isConnecting}
             onClick={connect}
-            className="dash-spring inline-flex min-h-[42px] w-fit items-center gap-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 px-4 text-xs font-bold text-white shadow-sm hover:from-rose-400 hover:to-orange-400 active:scale-95 disabled:opacity-60"
+            className="dash-spring inline-flex min-h-[44px] w-fit items-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white shadow-sm hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 active:scale-95 disabled:opacity-60"
           >
             <Link2 className="h-4 w-4" />
             <span>{isConnecting ? 'Menghubungkan...' : 'Hubungkan Akun Keuangan'}</span>
@@ -477,7 +613,7 @@ export function FinanceSummaryCard({
 
       {/* Error Box */}
       {errorMsg && (
-        <div className="mt-3 rounded-2xl border border-rose-300/60 bg-rose-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700 dark:border-rose-400/30 dark:text-rose-200">
+        <div className="mt-3 rounded-2xl bg-rose-500/10 px-4 py-3 text-xs leading-relaxed text-rose-700 dark:text-rose-200">
           <p>{errorMsg}</p>
           {errorMsg.includes(FINANCE_PROJECT_ID) && (
             <a
@@ -494,7 +630,10 @@ export function FinanceSummaryCard({
 
       {/* Loading State */}
       {financeUser && expenses === null && !errorMsg && (
-        <p className="mt-4 text-xs text-[var(--muted)]">Memuat pengeluaran harian...</p>
+        <div className="mt-4 space-y-3" aria-busy="true">
+          <div className="h-32 animate-pulse rounded-3xl bg-black/[0.06] dark:bg-white/[0.06]" />
+          <div className="h-24 animate-pulse rounded-2xl bg-black/[0.04] dark:bg-white/[0.04]" />
+        </div>
       )}
 
       {/* Daily Expense View (swipe left/right to shift day) */}
@@ -506,48 +645,113 @@ export function FinanceSummaryCard({
           onTouchCancel={handleTouchCancel}
           style={{
             transform: dragOffset !== 0 ? `translateX(${dragOffset}px)` : undefined,
-            transition: dragOffset === 0 ? 'transform 180ms ease-out' : 'none',
+            transition: dragOffset === 0 ? 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
           }}
-          className="mt-4 space-y-4 touch-pan-y select-none"
+          className="mt-4 space-y-5 touch-pan-y select-none"
         >
-          {/* Today's total + Daily Limit Meter */}
-          <div className={`rounded-[22px] p-4 text-white transition-all ${heroGradient}`}>
-            <div className="flex flex-wrap items-end justify-between gap-2">
+          {/* Matte Obsidian Neo-Bank Balance Card */}
+          <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#111729] via-[#18203a] to-[#1e2948] p-5 text-white shadow-[0_18px_36px_-18px_rgba(15,23,42,0.55)] ring-1 ring-white/10">
+            {/* Subtle ambient glow matched to budget state */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full blur-3xl transition-colors duration-500 ${
+                isOverLimit
+                  ? 'bg-rose-500/35'
+                  : isNearLimit
+                    ? 'bg-amber-400/30'
+                    : 'bg-emerald-400/22'
+              }`}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-16 -left-12 h-40 w-40 rounded-full bg-indigo-500/22 blur-3xl"
+            />
+
+            <div className="relative z-10 flex items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold text-rose-50/90">
+                <p className="text-[11px] font-medium text-slate-300/90">
                   Total keluar · {dayItems.length} transaksi
                 </p>
-                <p className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums sm:text-[26px]">
-                  {showMoney(dayTotal)}
+                <div className="mt-1.5 flex items-baseline gap-1.5">
+                  <span className="text-sm font-semibold text-slate-400">Rp</span>
+                  <span className="font-mono text-3xl font-extrabold tracking-tight tabular-nums text-white sm:text-[34px]">
+                    {hideNumbers ? '••••••' : formatRupiahNumber(dayTotal)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Clean unboxed comparison indicator */}
+              {avg7 > 0 && !hideNumbers && (
+                <div className="shrink-0 text-right">
+                  <p className="text-[10px] font-medium text-slate-400">vs rata-rata</p>
+                  <p
+                    className={`mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums ${
+                      dayTotal > avg7
+                        ? 'text-rose-300'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {dayTotal > avg7 ? (
+                      <TrendingUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <TrendingDown className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {diffFromAvg > 0 ? `+${diffFromAvg}%` : `${diffFromAvg}%`}
+                    </span>
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Secondary 7-day strip */}
+            <div className="relative z-10 mt-4 flex items-center justify-between gap-4 border-t border-white/10 pt-3 text-[11px]">
+              <div>
+                <span className="text-slate-400">7 hari terakhir</span>
+                <p className="mt-0.5 font-mono font-bold tabular-nums text-slate-100">
+                  {showMoney(total7, true)}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-[10px] font-semibold text-rose-50/85">Rata-rata 7 hari</p>
-                <p className="font-mono text-xs font-bold tabular-nums text-white">
-                  {showMoney(avg7, true)}/hari
+                <span className="text-slate-400">Rata-rata / hari</span>
+                <p className="mt-0.5 font-mono font-bold tabular-nums text-slate-100">
+                  {showMoney(avg7, true)}
                 </p>
               </div>
             </div>
 
+            {/* Daily budget meter (only when user set a limit) */}
             {dailyLimit > 0 && (
-              <div className="mt-3 border-t border-white/20 pt-2.5">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
-                  <span className="inline-flex items-center gap-1">
+              <div className="relative z-10 mt-3.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      isOverLimit
+                        ? 'text-rose-300'
+                        : isNearLimit
+                          ? 'text-amber-200'
+                          : 'text-emerald-300'
+                    }`}
+                  >
                     {(isOverLimit || isNearLimit) && <AlertTriangle className="h-3.5 w-3.5" />}
                     {isOverLimit
-                      ? `Melewati batas +${showMoney(dayTotal - dailyLimit, true)}`
+                      ? `Lewat batas +${showMoney(dayTotal - dailyLimit, true)}`
                       : isNearLimit
                         ? `Mendekati batas (${Math.round(limitRatio * 100)}%)`
                         : `Sisa ${showMoney(dailyLimit - dayTotal, true)}`}
                   </span>
-                  <span className="font-mono tabular-nums text-white/90">
+                  <span className="font-mono tabular-nums text-slate-300">
                     Batas {showMoney(dailyLimit, true)}
                   </span>
                 </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/25">
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/12">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      isOverLimit ? 'bg-white' : isNearLimit ? 'bg-amber-200' : 'bg-emerald-200'
+                      isOverLimit
+                        ? 'bg-rose-400'
+                        : isNearLimit
+                          ? 'bg-amber-300'
+                          : 'bg-emerald-400'
                     }`}
                     style={{ width: `${Math.min(100, Math.round(limitRatio * 100))}%` }}
                   />
@@ -556,118 +760,229 @@ export function FinanceSummaryCard({
             )}
           </div>
 
-          {/* Clickable 7-day capsule chart */}
-          <div className="rounded-2xl border border-[var(--line)] bg-white/45 px-3 py-3 dark:bg-white/[0.035]">
-            <div className="grid grid-cols-7 gap-1.5">
-              {last7Days.map((d) => {
-                const isSelected = d.date === selectedDate;
-                const over = dailyLimit > 0 && d.total > dailyLimit;
-                return (
-                  <button
-                    key={d.date}
-                    type="button"
-                    onClick={() => onSelectDate?.(d.date)}
-                    title={`${formatDateId(d.date)}: ${showMoney(d.total)}`}
-                    className={`flex flex-col items-center gap-1.5 rounded-xl py-1.5 transition-colors ${
-                      isSelected
-                        ? 'bg-rose-500/10 dark:bg-rose-400/15'
-                        : 'hover:bg-white/70 dark:hover:bg-white/10'
-                    }`}
-                  >
-                    <span className="font-mono text-[10px] font-semibold tabular-nums text-[var(--muted)]">
-                      {d.total > 0 ? showMoney(d.total, true) : '-'}
-                    </span>
-                    <div className="flex h-14 w-3 items-end overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
-                      <div
-                        className={`w-full rounded-full transition-all duration-300 ${
-                          over
-                            ? 'bg-gradient-to-t from-red-600 to-rose-400'
-                            : isSelected
-                              ? 'bg-gradient-to-t from-rose-500 to-orange-400'
-                              : d.total > 0
-                                ? 'bg-rose-400/55 dark:bg-rose-400/45'
-                                : 'bg-transparent'
-                        }`}
-                        style={{ height: d.total > 0 ? `${Math.max(d.pct, 16)}%` : '0%' }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold ${
-                        isSelected ? 'text-rose-600 dark:text-rose-300' : 'text-[var(--muted)]'
-                      }`}
-                    >
-                      {d.label}
-                    </span>
-                  </button>
-                );
-              })}
+          {/* Insight Section: Segmented Tabs (7 Hari | Kategori) */}
+          <div>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div
+                role="tablist"
+                aria-label="Tampilan analisis pengeluaran"
+                className="inline-flex rounded-xl bg-black/[0.045] p-1 dark:bg-white/[0.07]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={insightTab === 'trend'}
+                  onClick={() => setInsightTab('trend')}
+                  className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold whitespace-nowrap transition-all ${
+                    insightTab === 'trend'
+                      ? 'bg-[var(--surface-solid)] text-[var(--ink)] shadow-sm dark:bg-slate-800'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <BarChart3 className="h-3.5 w-3.5" />
+                  <span>7 Hari</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={insightTab === 'category'}
+                  onClick={() => setInsightTab('category')}
+                  className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold whitespace-nowrap transition-all ${
+                    insightTab === 'category'
+                      ? 'bg-[var(--surface-solid)] text-[var(--ink)] shadow-sm dark:bg-slate-800'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <PieChart className="h-3.5 w-3.5" />
+                  <span>Kategori</span>
+                </button>
+              </div>
+
+              {onSelectDate && insightTab === 'trend' && (
+                <span className="text-[10px] text-[var(--muted)]">Ketuk batang / geser</span>
+              )}
             </div>
-            {onSelectDate && (
-              <p className="mt-1.5 text-center text-[10px] text-[var(--muted)]">
-                Geser kiri/kanan atau ketuk batang hari untuk pindah tanggal
+
+            {insightTab === 'trend' ? (
+              <div className="relative pt-1">
+                <div className="relative grid grid-cols-7 gap-1.5">
+                  {/* Subtle dashed average reference line */}
+                  {avgLinePct > 8 && (
+                    <div
+                      aria-hidden="true"
+                      style={{ bottom: `calc(20px + ${Math.round((avgLinePct / 100) * 76)}px)` }}
+                      className="pointer-events-none absolute inset-x-1 border-t border-dashed border-slate-400/45 dark:border-slate-500/45"
+                    />
+                  )}
+                  {last7Days.map((d) => {
+                    const isSelected = d.date === selectedDate;
+                    const over = dailyLimit > 0 && d.total > dailyLimit;
+                    const barHeightPx = d.total > 0 ? Math.max(10, Math.round((d.pct / 100) * 76)) : 4;
+                    return (
+                      <button
+                        key={d.date}
+                        type="button"
+                        onClick={() => onSelectDate?.(d.date)}
+                        title={`${formatDateId(d.date)}: ${showMoney(d.total)}`}
+                        className="group flex flex-col items-center gap-1.5 rounded-xl py-1 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]"
+                      >
+                        <span
+                          className={`font-mono text-[10px] tabular-nums transition-colors ${
+                            isSelected
+                              ? 'font-bold text-[var(--ink)]'
+                              : 'font-medium text-[var(--muted)]'
+                          }`}
+                        >
+                          {d.total > 0 ? showMoney(d.total, true) : '–'}
+                        </span>
+                        <div className="flex h-[76px] w-full items-end justify-center px-1">
+                          <div
+                            style={{ height: `${barHeightPx}px` }}
+                            className={`w-full max-w-[26px] rounded-t-lg rounded-b-sm transition-all duration-300 ${
+                              over
+                                ? 'bg-gradient-to-t from-rose-600 to-rose-400'
+                                : isSelected
+                                  ? 'bg-slate-900 dark:bg-indigo-400'
+                                  : d.total > 0
+                                    ? 'bg-slate-300/80 group-hover:bg-slate-400 dark:bg-white/20 dark:group-hover:bg-white/35'
+                                    : 'bg-black/[0.07] dark:bg-white/[0.08]'
+                            }`}
+                          />
+                        </div>
+                        <span
+                          className={`text-[10px] leading-none tabular-nums ${
+                            isSelected
+                              ? 'font-extrabold text-[var(--ink)]'
+                              : 'font-medium text-[var(--muted)]'
+                          }`}
+                        >
+                          {d.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : categoryRows.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[var(--muted)]">
+                Belum ada data kategori pada 7 hari ini.
               </p>
+            ) : (
+              <div className="space-y-3 py-1">
+                {categoryRows.map((cat) => {
+                  const visual = getCategoryVisual(cat.tag, cat.sampleTitle);
+                  const CatIcon = visual.Icon;
+                  return (
+                    <div key={cat.tag} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${visual.tintClass}`}
+                          >
+                            <CatIcon className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="truncate font-semibold text-[var(--ink)]">{cat.tag}</span>
+                          <span className="shrink-0 text-[11px] text-[var(--muted)] tabular-nums">
+                            · {cat.pct}%
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[var(--ink)]">
+                          {showMoney(cat.amount, true)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${visual.barClass}`}
+                          style={{ width: `${Math.max(cat.pct, 4)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
 
-          {/* Transaction list for selected date */}
-          {dayItems.length === 0 ? (
-            <div className="space-y-2 rounded-2xl border border-[var(--line)] bg-white/40 px-3.5 py-3 text-center text-xs text-[var(--muted)] dark:bg-white/[0.03]">
-              <p>Belum ada pengeluaran tercatat pada tanggal ini.</p>
-              {rawDocCount > 0 && skippedCount > 0 && expenses.length === 0 && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                  Ditemukan {rawDocCount} catatan di server, tetapi format tanggal/nominal belum cocok.
+          {/* Transaction List — clean hairline dividers, no boxy nesting */}
+          <div className="border-t border-[var(--line)] pt-3">
+            {dayItems.length === 0 ? (
+              <div className="flex flex-col items-center gap-2.5 py-4 text-center">
+                <p className="text-xs text-[var(--muted)]">
+                  Belum ada pengeluaran pada {formatDateId(selectedDate)}.
                 </p>
-              )}
-              {latestTxDate && latestTxDate !== selectedDate && onSelectDate && (
-                <button
-                  type="button"
-                  onClick={() => onSelectDate(latestTxDate)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)]/12 px-2.5 py-1 text-[11px] font-bold text-[var(--accent)] hover:bg-[var(--accent)]/20"
-                >
-                  Lihat terbaru ({formatDateId(latestTxDate)})
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {visibleItems.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-white/50 px-3 py-2 text-xs dark:bg-white/[0.04]"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-[var(--ink)]">{tx.title}</p>
-                    <p className="text-[11px] text-[var(--muted)]">{tx.tag}</p>
-                  </div>
-                  <span className="shrink-0 font-mono font-bold tabular-nums text-rose-600 dark:text-rose-300">
-                    -{showMoney(tx.amount)}
-                  </span>
+                {rawDocCount > 0 && skippedCount > 0 && expenses.length === 0 && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    Ditemukan {rawDocCount} catatan di server, tetapi format tanggal/nominal belum cocok.
+                  </p>
+                )}
+                {latestTxDate && latestTxDate !== selectedDate && onSelectDate && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDate(latestTxDate)}
+                    className="dash-spring inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-bold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 active:scale-95"
+                  >
+                    <span>Lihat terbaru ({formatDateId(latestTxDate)})</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div>
+                <div className="divide-y divide-[var(--line)]">
+                  {visibleItems.map((tx) => {
+                    const visual = getCategoryVisual(tx.tag, tx.title);
+                    const RowIcon = visual.Icon;
+                    return (
+                      <div
+                        key={tx.id}
+                        className="flex items-center justify-between gap-3 py-2.5 first:pt-1"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${visual.tintClass}`}
+                          >
+                            <RowIcon className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-semibold text-[var(--ink)]">
+                              {tx.title}
+                            </p>
+                            <p className="truncate text-[11px] text-[var(--muted)]">{tx.tag}</p>
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-mono text-[13px] font-bold tabular-nums text-[var(--ink)]">
+                          −{showMoney(tx.amount)}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
-              {dayItems.length > (compact ? 2 : 4) && (
-                <button
-                  type="button"
-                  onClick={() => setExpanded((v) => !v)}
-                  className="inline-flex w-full items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)]"
-                >
-                  <span>{expanded ? 'Ringkas' : `Lihat semua (${dayItems.length})`}</span>
-                  {expanded ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              )}
-            </div>
-          )}
-          {/* Compact mobile-visible sync confirmation */}
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] text-[var(--muted)] tabular-nums">
+                {dayItems.length > (compact ? 3 : 5) && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((v) => !v)}
+                    className="mt-1 inline-flex min-h-[38px] w-full items-center justify-center gap-1 rounded-xl text-xs font-bold text-[var(--muted)] transition-colors hover:bg-black/[0.03] hover:text-[var(--ink)] dark:hover:bg-white/[0.05]"
+                  >
+                    <span>{expanded ? 'Ringkas' : `Lihat semua (${dayItems.length})`}</span>
+                    {expanded ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Quiet sync metadata footer + expandable diagnostic details */}
+          <div className="space-y-1.5 border-t border-[var(--line)] pt-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[var(--muted)] tabular-nums">
               <span className="truncate">
                 {financeUser.email || 'Terhubung'} · {rawDocCount} data
                 {latestTxDate ? ` · terbaru ${formatDateId(latestTxDate)}` : ''}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowDiag((v) => !v)}
@@ -688,7 +1003,7 @@ export function FinanceSummaryCard({
             </div>
 
             {showDiag && diagnostics && (
-              <div className="space-y-1 rounded-xl border border-[var(--line)] bg-white/50 p-2.5 font-mono text-[10px] leading-relaxed text-[var(--muted)] dark:bg-white/[0.04]">
+              <div className="space-y-1 rounded-xl bg-black/[0.03] p-2.5 font-mono text-[10px] leading-relaxed text-[var(--muted)] dark:bg-white/[0.04]">
                 <p>
                   Total dokumen: <strong className="text-[var(--ink)]">{diagnostics.rawDocCount}</strong>{' '}
                   · Pengeluaran: <strong className="text-[var(--ink)]">{diagnostics.parsedExpenseCount}</strong>{' '}
