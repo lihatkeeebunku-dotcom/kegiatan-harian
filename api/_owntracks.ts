@@ -144,8 +144,8 @@ export async function handleOwnTracksWebhook(
 
   const payload = parseJsonBody(input.body);
   const type = typeof payload._type === 'string' ? payload._type.trim() : '';
-  if (type !== 'location') {
-    // Acknowledge non-location OwnTracks events (transition, status, cmd, lwt) cleanly
+  if (type !== 'location' && type !== 'transition') {
+    // Acknowledge non-location OwnTracks events (status, cmd, lwt) cleanly
     return { status: 200, body: [] };
   }
 

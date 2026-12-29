@@ -634,6 +634,9 @@ export function TimelineView({
   const isToday = selectedDate === todayIso;
   const tzLabel = tzHours === 8 ? 'WITA' : tzHours === 9 ? 'WIT' : 'WIB';
   const maxBarDist = Math.max(1, ...recap.dailyBars.map((b) => b.distanceKm));
+  const lastRawPoint = points.length > 0 ? points[points.length - 1] : null;
+  const lastPointTimeStr = lastRawPoint ? formatTimeFromTst(lastRawPoint.tst, tzHours) : '';
+  const lowAccCount = Math.max(0, points.length - timeline.pointCount);
 
   if (isLoadingConfig) {
     return (
@@ -897,10 +900,12 @@ export function TimelineView({
                       tzHours={tzHours}
                       isDark={isDark}
                     />
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[var(--muted)]">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[var(--muted)] tabular-nums">
                       <span>
                         {timeline.pointCount > 0
-                          ? `${timeline.pointCount} titik lokasi tercatat hari ini`
+                          ? `${timeline.pointCount} titik${
+                              lastPointTimeStr ? ` · terakhir ${lastPointTimeStr} ${tzLabel}` : ''
+                            }${lowAccCount > 0 ? ` · ${lowAccCount} sinyal lemah` : ''}`
                           : 'Belum ada titik lokasi di tanggal ini'}
                       </span>
                       {timeline.stays.length > 0 && (
@@ -1400,10 +1405,22 @@ export function TimelineView({
                   Authentication.)
                 </li>
                 <li>
-                  Izinkan lokasi <strong>Sepanjang waktu (Always)</strong> dan pilih mode{' '}
+                  Izinkan lokasi <strong>Sepanjang waktu (Always)</strong>, matikan{' '}
+                  <strong>Pembatasan baterai</strong> untuk OwnTracks, dan pilih mode{' '}
                   <strong>Significant</strong> agar baterai tetap awet.
                 </li>
               </ol>
+              <div className="mt-2.5 border-t border-[var(--line)] pt-2.5 text-[11px] leading-relaxed text-[var(--muted)]">
+                <p className="font-bold text-[var(--ink)]">Setelan paling hemat tapi efektif</p>
+                <p className="mt-1">
+                  Tetap pakai mode <strong>Significant</strong> (jangan Move). Buka{' '}
+                  <strong>Preferences → Advanced</strong> lalu atur{' '}
+                  <strong>Locator displacement</strong> ke <strong>250–300</strong> m dan{' '}
+                  <strong>Locator interval</strong> ke <strong>180</strong> dtk (3 menit). Tambahkan
+                  juga <strong>Regions</strong> untuk <em>Rumah</em> & <em>Tempat Kerja</em> agar
+                  jam berangkat/pulang tetap tercatat instan tanpa boros baterai.
+                </p>
+              </div>
             </div>
 
             {/* Import OwnTracks JSON/.rec */}
