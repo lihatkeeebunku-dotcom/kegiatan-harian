@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bell, Crosshair } from 'lucide-react';
 import type { LocationConfig, PrayerAlertConfig } from '../types';
 import { formatHHMM } from '../lib/storage';
+import { QiblaCompassCard } from './QiblaCompassCard';
 
 interface PrayerLocationViewProps {
   loc: LocationConfig;
@@ -227,6 +228,8 @@ export function PrayerLocationView({
           </div>
         </section>
       </div>
+
+      <QiblaCompassCard lat={loc.lat} lng={loc.lng} locationLabel={loc.label} />
     </div>
   );
 }

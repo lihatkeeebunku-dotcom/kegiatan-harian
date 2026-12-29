@@ -234,6 +234,55 @@ export function calculatePrayers(loc: LocationConfig, ds?: string): Array<[strin
   ).map(([name, t, ihtiyat]) => [name, Math.ceil(t * 60) + ihtiyat]);
 }
 
+export interface QiblaInfo {
+  bearing: number; // Degrees clockwise from True North (0..360)
+  cardinalLabel: string; // e.g. "Barat Laut"
+  distanceKm: number; // Great-circle distance to Kaaba in km
+  offsetFromWestDeg: number; // Signed degrees north (+) or south (-) of due West (270°)
+}
+
+const KAABA_LAT = 21.422487;
+const KAABA_LNG = 39.826206;
+const CARDINAL_ID = [
+  'Utara',
+  'Timur Laut',
+  'Timur',
+  'Tenggara',
+  'Selatan',
+  'Barat Daya',
+  'Barat',
+  'Barat Laut',
+];
+
+export function calculateQibla(lat: number, lng: number): QiblaInfo {
+  const toRad = Math.PI / 180;
+  const phi1 = lat * toRad;
+  const phi2 = KAABA_LAT * toRad;
+  const dLambda = (KAABA_LNG - lng) * toRad;
+
+  const y = Math.sin(dLambda);
+  const x = Math.cos(phi1) * Math.tan(phi2) - Math.sin(phi1) * Math.cos(dLambda);
+  const rawDeg = Math.atan2(y, x) / toRad;
+  const bearing = ((rawDeg % 360) + 360) % 360;
+
+  const dPhi = (KAABA_LAT - lat) * toRad;
+  const a =
+    Math.sin(dPhi / 2) * Math.sin(dPhi / 2) +
+    Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLambda / 2) * Math.sin(dLambda / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const distanceKm = Math.round(6371 * c);
+
+  const cardinalIdx = Math.round(bearing / 45) % 8;
+  const offsetFromWestDeg = Math.round((bearing - 270) * 10) / 10;
+
+  return {
+    bearing: Math.round(bearing * 10) / 10,
+    cardinalLabel: CARDINAL_ID[cardinalIdx],
+    distanceKm,
+    offsetFromWestDeg,
+  };
+}
+
 export function loadLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);

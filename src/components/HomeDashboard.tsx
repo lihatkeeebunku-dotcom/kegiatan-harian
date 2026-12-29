@@ -41,6 +41,7 @@ import type {
   WorkoutChecklistItem,
 } from '../types';
 import {
+  calculateQibla,
   formatDateId,
   formatHHMM,
   PRIORITY_LABELS,
@@ -476,6 +477,8 @@ export function HomeDashboard({
     return { x, y };
   }, [prayerProgress]);
 
+  const qiblaInfo = useMemo(() => calculateQibla(lat, lng), [lat, lng]);
+
   const workoutDays10 = useMemo(() => {
     const days: Array<{ iso: string; done: boolean; weekday: string; dayNum: string }> = [];
     for (let i = 9; i >= 0; i--) {
@@ -840,9 +843,16 @@ export function HomeDashboard({
             {locationLabel && (
               <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--muted)]">
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
-                {locationLabel}
+                <span>{locationLabel}</span>
               </p>
             )}
+            <button
+              type="button"
+              onClick={() => onNavigate('sholat')}
+              className="mt-0.5 block text-[11px] font-semibold text-[var(--accent)] hover:underline tabular-nums"
+            >
+              Kiblat {qiblaInfo.bearing.toLocaleString('id-ID')}° · {qiblaInfo.cardinalLabel}
+            </button>
           </div>
           <button
             type="button"
