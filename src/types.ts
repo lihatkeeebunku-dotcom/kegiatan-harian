@@ -91,7 +91,7 @@ export interface ReminderSuggestion {
   reason: string;
 }
 
-export type WidgetId = 'fokus' | 'tugas' | 'ai' | 'progres' | 'inter' | 'keuangan' | 'hidrasi';
+export type WidgetId = 'fokus' | 'tugas' | 'ai' | 'progres' | 'inter' | 'keuangan' | 'hidrasi' | 'linimasa';
 
 export interface WidgetConfig {
   id: WidgetId;

@@ -189,6 +189,23 @@ export async function fetchLatestPointDate(
   }
 }
 
+export async function fetchRecentLocationPoints(
+  uid: string,
+  tokenHash: string,
+  maxPoints = 1000
+): Promise<LocationPoint[]> {
+  const q = query(
+    collection(db, 'owntracks_inboxes', tokenHash, 'points'),
+    where('ownerId', '==', uid),
+    limit(Math.max(1, Math.min(1200, maxPoints)))
+  );
+  const snap = await getDocsFromServer(q);
+  return snap.docs
+    .map((d) => parsePointDoc(d.id, d.data() as Record<string, unknown>))
+    .filter((p): p is LocationPoint => p !== null)
+    .sort((a, b) => a.tst - b.tst);
+}
+
 export async function saveLocationPoint(
   uid: string,
   tokenHash: string,

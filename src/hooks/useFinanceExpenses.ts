@@ -14,6 +14,8 @@ export interface FinanceExpensesState {
   financeUser: User | null;
   authReady: boolean;
   expenses: FinanceExpenseTx[] | null;
+  rawDocCount: number;
+  skippedCount: number;
   isConnecting: boolean;
   isRefreshing: boolean;
   lastSyncedAt: string | null;
@@ -25,13 +27,15 @@ export interface FinanceExpensesState {
 
 /**
  * Shared read-only hook for Executive Finansial daily expense transactions
- * so HomeDashboard and ProgressView reuse a single Firestore subscription,
- * with automatic server re-sync on resume/reconnect and manual refresh support.
+ * so HomeDashboard, TimelineView, and ProgressView reuse a single Firestore subscription,
+ * with automatic server re-sync on focus/resume/reconnect and manual refresh support.
  */
 export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
   const [financeUser, setFinanceUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [expenses, setExpenses] = useState<FinanceExpenseTx[] | null>(null);
+  const [rawDocCount, setRawDocCount] = useState(0);
+  const [skippedCount, setSkippedCount] = useState(0);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -43,20 +47,31 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
       setAuthReady(true);
       if (!u) {
         setExpenses(null);
+        setRawDocCount(0);
+        setSkippedCount(0);
         setLastSyncedAt(null);
       }
     });
     return () => unsub();
   }, []);
 
+  const applyResult = useCallback(
+    (res: { items: FinanceExpenseTx[]; rawDocCount: number; skippedCount: number }) => {
+      setExpenses(res.items);
+      setRawDocCount(res.rawDocCount);
+      setSkippedCount(res.skippedCount);
+      setLastSyncedAt(new Date().toISOString());
+    },
+    []
+  );
+
   const refresh = useCallback(async () => {
     if (!financeUser) return;
     setIsRefreshing(true);
     setErrorMsg(null);
     try {
-      const list = await fetchDailyExpensesFromServer(financeUser.uid, tzHours);
-      setExpenses(list);
-      setLastSyncedAt(new Date().toISOString());
+      const res = await fetchDailyExpensesFromServer(financeUser.uid, tzHours);
+      applyResult(res);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('permission')) {
@@ -69,43 +84,39 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
     } finally {
       setIsRefreshing(false);
     }
-  }, [financeUser, tzHours]);
+  }, [financeUser, tzHours, applyResult]);
 
   useEffect(() => {
     if (!financeUser) return;
     setErrorMsg(null);
     const unsub = subscribeDailyExpenses(
       financeUser.uid,
-      (list) => {
-        setExpenses(list);
-        setLastSyncedAt(new Date().toISOString());
-      },
+      (res) => applyResult(res),
       (msg) => setErrorMsg(msg),
       tzHours
     );
 
-    const handleVisibilityOrOnline = () => {
+    const handleResume = () => {
       if (document.visibilityState === 'visible') {
         void fetchDailyExpensesFromServer(financeUser.uid, tzHours)
-          .then((list) => {
-            setExpenses(list);
-            setLastSyncedAt(new Date().toISOString());
-          })
+          .then(applyResult)
           .catch(() => {
             // Silent background refresh fallback; live listener handles errors
           });
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
-    window.addEventListener('online', handleVisibilityOrOnline);
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('online', handleResume);
 
     return () => {
       unsub();
-      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
-      window.removeEventListener('online', handleVisibilityOrOnline);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('online', handleResume);
     };
-  }, [financeUser, tzHours]);
+  }, [financeUser, tzHours, applyResult]);
 
   const connect = async () => {
     setIsConnecting(true);
@@ -131,6 +142,8 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
   const disconnect = async () => {
     await disconnectFinanceAccount();
     setExpenses(null);
+    setRawDocCount(0);
+    setSkippedCount(0);
     setLastSyncedAt(null);
     setErrorMsg(null);
   };
@@ -139,6 +152,8 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
     financeUser,
     authReady,
     expenses,
+    rawDocCount,
+    skippedCount,
     isConnecting,
     isRefreshing,
     lastSyncedAt,

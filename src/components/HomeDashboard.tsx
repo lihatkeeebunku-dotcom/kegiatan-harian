@@ -52,6 +52,7 @@ import {
 import { InterScheduleCard } from './InterScheduleCard';
 import { FinanceSummaryCard } from './FinanceSummaryCard';
 import { WellnessCard } from './WellnessCard';
+import { TimelineSummaryWidget } from './TimelineSummaryWidget';
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
 import {
   buildShiftWeatherSummary,
@@ -256,6 +257,7 @@ interface HomeDashboardProps {
   lat?: number;
   lng?: number;
   tz?: number;
+  userId?: string;
   userName?: string;
   tasks: DailyTask[];
   onToggleTask: (id: string) => void;
@@ -292,6 +294,7 @@ export function HomeDashboard({
   lat = -7.58,
   lng = 110.29,
   tz = 7,
+  userId,
   userName = '',
   tasks,
   onToggleTask,
@@ -346,6 +349,7 @@ export function HomeDashboard({
       inter: true,
       keuangan: true,
       hidrasi: true,
+      linimasa: true,
     };
     widgets.forEach((w) => {
       map[w.id] = w.enabled;
@@ -354,7 +358,8 @@ export function HomeDashboard({
   }, [widgets]);
 
   const anyMainEnabled = enabledMap.fokus || enabledMap.tugas || enabledMap.ai || enabledMap.progres;
-  const anyEnabled = anyMainEnabled || enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi;
+  const anyEnabled =
+    anyMainEnabled || enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi || enabledMap.linimasa;
 
   const shiftToday = shifts[selectedDate] || '';
   const partnersToday = shiftPartners[selectedDate] || [];
@@ -1331,8 +1336,8 @@ export function HomeDashboard({
             </div>
           )}
 
-          {/* Pengeluaran Harian, Hidrasi & Tidur, dan Jadwal Inter Milan */}
-          {(enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi) && (
+          {/* Pengeluaran Harian, Hidrasi & Tidur, Linimasa, dan Jadwal Inter Milan */}
+          {(enabledMap.inter || enabledMap.keuangan || enabledMap.hidrasi || enabledMap.linimasa) && (
             <div className="grid gap-5 lg:grid-cols-2">
               {enabledMap.keuangan && (
                 <FinanceSummaryCard
@@ -1351,16 +1356,27 @@ export function HomeDashboard({
                   onAddTask={onAddTask}
                 />
               )}
-              {enabledMap.inter && (
+              {enabledMap.linimasa && (
                 <div
                   className={
-                    enabledMap.keuangan && enabledMap.hidrasi
+                    !enabledMap.keuangan && !enabledMap.hidrasi
                       ? 'lg:col-span-2'
-                      : !enabledMap.keuangan && !enabledMap.hidrasi
+                      : enabledMap.keuangan && enabledMap.hidrasi
                         ? 'lg:col-span-2'
                         : ''
                   }
                 >
+                  <TimelineSummaryWidget
+                    userId={userId}
+                    selectedDate={selectedDate}
+                    tzHours={tz}
+                    compact={compactWidgets}
+                    onOpenTimeline={() => onNavigate('linimasa')}
+                  />
+                </div>
+              )}
+              {enabledMap.inter && (
+                <div className="lg:col-span-2">
                   <InterScheduleCard
                     shifts={shifts}
                     shiftHours={shiftHours}

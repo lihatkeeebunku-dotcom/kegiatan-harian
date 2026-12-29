@@ -68,6 +68,8 @@ export function FinanceSummaryCard({
     financeUser,
     authReady,
     expenses,
+    rawDocCount,
+    skippedCount,
     isConnecting,
     isRefreshing,
     lastSyncedAt,
@@ -609,6 +611,11 @@ export function FinanceSummaryCard({
           {dayItems.length === 0 ? (
             <div className="space-y-2 rounded-2xl border border-[var(--line)] bg-white/40 px-3.5 py-3 text-center text-xs text-[var(--muted)] dark:bg-white/[0.03]">
               <p>Belum ada pengeluaran tercatat pada tanggal ini.</p>
+              {rawDocCount > 0 && skippedCount > 0 && expenses.length === 0 && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Ditemukan {rawDocCount} catatan di server, tetapi format tanggal/nominal belum cocok.
+                </p>
+              )}
               {latestTxDate && latestTxDate !== selectedDate && onSelectDate && (
                 <button
                   type="button"
@@ -651,6 +658,22 @@ export function FinanceSummaryCard({
               )}
             </div>
           )}
+          {/* Compact mobile-visible sync confirmation */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] text-[var(--muted)] tabular-nums">
+            <span className="truncate">
+              {financeUser.email || 'Terhubung'} · {rawDocCount} data
+              {latestTxDate ? ` · terbaru ${formatDateId(latestTxDate)}` : ''}
+            </span>
+            {lastSyncedAt && (
+              <span>
+                Sinkron{' '}
+                {new Date(lastSyncedAt).toLocaleTimeString('id-ID', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            )}
+          </div>
         </div>
       )}
     </section>

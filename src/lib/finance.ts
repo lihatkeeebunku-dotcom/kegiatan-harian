@@ -81,6 +81,12 @@ const MONTH_SHORT_TO_NUM: Record<string, string> = {
   dec: '12',
 };
 
+export interface FinanceFetchResult {
+  items: FinanceExpenseTx[];
+  rawDocCount: number;
+  skippedCount: number;
+}
+
 function isInternalTransfer(title: string, tag: string): boolean {
   const tagLower = tag.trim().toLowerCase();
   const titleLower = title.trim().toLowerCase();
@@ -103,6 +109,10 @@ function extractDateFromUnknown(value: unknown, tzHours = 7): string {
   if (typeof value === 'string') {
     const clean = value.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+    if (/^\d{4}[/-]\d{1,2}[/-]\d{1,2}$/.test(clean)) {
+      const [y, m, d] = clean.split(/[/-]/);
+      return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    }
     if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(clean)) {
       const parsed = Date.parse(clean);
       if (Number.isFinite(parsed)) return formatDateWithTzOffset(parsed, tzHours);
@@ -135,13 +145,25 @@ function extractDateFromUnknown(value: unknown, tzHours = 7): string {
 }
 
 function resolveTxDate(raw: Record<string, unknown>, tzHours = 7): string {
-  const fromDate = extractDateFromUnknown(raw.date, tzHours);
-  if (fromDate) return fromDate;
+  const dateCandidates = [
+    raw.date,
+    raw.dateKey,
+    raw.dateIso,
+    raw.isoDate,
+    raw.tgl,
+    raw.tanggal,
+    raw.txDate,
+    raw.transactionDate,
+  ];
+  for (const cand of dateCandidates) {
+    const parsed = extractDateFromUnknown(cand, tzHours);
+    if (parsed) return parsed;
+  }
 
   const meta = String(raw.meta || '').trim();
   const monthKey = String(raw.monthKey || '');
   // Matches "28 Des", "Sen, 28 Des 2026", "28 Desember 2026", etc.
-  const match = /(?:^|[,\s])(\d{1,2})\s+([A-Za-z]{3,})(?:\s+(20\d{2}))?/.exec(meta);
+  const match = /(?:^|[,\s•|·-])(\d{1,2})\s+([A-Za-z]{3,})(?:\s+(20\d{2}))?/.exec(meta);
   if (match) {
     const day = match[1].padStart(2, '0');
     const monthNum = MONTH_SHORT_TO_NUM[match[2].slice(0, 3).toLowerCase()];
@@ -149,20 +171,60 @@ function resolveTxDate(raw: Record<string, unknown>, tzHours = 7): string {
     const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
     if (monthNum) return `${year}-${monthNum}-${day}`;
   }
+  // Matches "Des 28, 2026"
+  const revMatch = /(?:^|[,\s])([A-Za-z]{3,})\s+(\d{1,2})(?:[,\s]+(20\d{2}))?/.exec(meta);
+  if (revMatch) {
+    const monthNum = MONTH_SHORT_TO_NUM[revMatch[1].slice(0, 3).toLowerCase()];
+    if (monthNum) {
+      const day = revMatch[2].padStart(2, '0');
+      const yearMatch = /\d{4}/.exec(revMatch[3] || monthKey);
+      const year = yearMatch ? yearMatch[0] : String(new Date().getFullYear());
+      return `${year}-${monthNum}-${day}`;
+    }
+  }
 
-  return (
-    extractDateFromUnknown(raw.createdAt, tzHours) ||
-    extractDateFromUnknown(raw.updatedAt, tzHours) ||
-    extractDateFromUnknown(raw.timestamp, tzHours)
-  );
+  // Relative date words inside meta ("Hari ini", "Kemarin")
+  const metaLower = meta.toLowerCase();
+  if (metaLower.includes('hari ini') || metaLower.includes('today')) {
+    return formatDateWithTzOffset(Date.now(), tzHours);
+  }
+  if (metaLower.includes('kemarin') || metaLower.includes('yesterday')) {
+    return formatDateWithTzOffset(Date.now() - 86400_000, tzHours);
+  }
+
+  const tsCandidates = [
+    raw.createdAt,
+    raw.created_at,
+    raw.updatedAt,
+    raw.updated_at,
+    raw.timestamp,
+    raw.time,
+    raw.ts,
+  ];
+  for (const cand of tsCandidates) {
+    const parsed = extractDateFromUnknown(cand, tzHours);
+    if (parsed) return parsed;
+  }
+  return '';
 }
 
 function parseAmount(raw: Record<string, unknown>): number {
-  const candidate = raw.amt ?? raw.amount ?? raw.nominal;
-  if (typeof candidate === 'number') return Math.abs(candidate);
+  const candidate =
+    raw.amt ?? raw.amount ?? raw.nominal ?? raw.value ?? raw.total ?? raw.price;
+  if (typeof candidate === 'number') return Number.isFinite(candidate) ? Math.abs(candidate) : 0;
   if (typeof candidate === 'string') {
-    const digitsOnly = candidate.replace(/[^\d.,-]/g, '').replace(/\./g, '').replace(',', '.');
-    const parsed = Number(digitsOnly);
+    const cleaned = candidate.replace(/[^\d.,-]/g, '').trim();
+    if (!cleaned) return 0;
+    // Handle decimal strings like "25000.50" vs Indonesian thousands "25.000"
+    let normalized = cleaned;
+    if (/^\-?\d+\.\d{1,2}$/.test(cleaned)) {
+      normalized = cleaned;
+    } else if (/^\-?\d+,\d{1,2}$/.test(cleaned)) {
+      normalized = cleaned.replace(',', '.');
+    } else {
+      normalized = cleaned.replace(/\./g, '').replace(/,/g, '.');
+    }
+    const parsed = Number(normalized);
     return Number.isFinite(parsed) ? Math.abs(parsed) : 0;
   }
   return 0;
@@ -171,18 +233,29 @@ function parseAmount(raw: Record<string, unknown>): number {
 function mapSnapshotDocs(
   docs: Array<{ id: string; data: () => unknown }>,
   tzHours = 7
-): FinanceExpenseTx[] {
+): FinanceFetchResult {
   const list: FinanceExpenseTx[] = [];
+  let skippedCount = 0;
   docs.forEach((d) => {
     const raw = (d.data() || {}) as Record<string, unknown>;
-    if (raw.isIncome === true || raw.type === 'income') return;
-    const title = String(raw.title || raw.name || '').trim();
-    const tag = String(raw.tag || raw.category || '').trim();
+    if (raw.isIncome === true || raw.type === 'income' || raw.kind === 'income') {
+      return;
+    }
+    const title = String(
+      raw.title || raw.name || raw.desc || raw.description || raw.note || raw.label || ''
+    ).trim();
+    const tag = String(raw.tag || raw.category || raw.kategori || '').trim();
     if (isInternalTransfer(title, tag)) return;
     const amount = parseAmount(raw);
-    if (amount <= 0) return;
+    if (amount <= 0) {
+      skippedCount += 1;
+      return;
+    }
     const date = resolveTxDate(raw, tzHours);
-    if (!date) return;
+    if (!date) {
+      skippedCount += 1;
+      return;
+    }
     list.push({
       id: d.id,
       date,
@@ -192,7 +265,7 @@ function mapSnapshotDocs(
     });
   });
   list.sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount);
-  return list;
+  return { items: list, rawDocCount: docs.length, skippedCount };
 }
 
 export function subscribeFinanceAuth(cb: (user: User | null) => void): Unsubscribe {
@@ -220,28 +293,54 @@ function formatFinanceError(err: unknown): string {
 /**
  * Subscribe read-only to daily expense transactions (excludes income & internal transfers)
  * from the Executive Finansial Firestore project (versatile-camp-nc43l).
+ * Tries unfiltered users/{uid}/transactions first so docs without ownerId aren't dropped;
+ * falls back automatically to where('ownerId','==',uid) if rules require it.
  */
 export function subscribeDailyExpenses(
   uid: string,
-  onData: (expenses: FinanceExpenseTx[]) => void,
+  onData: (result: FinanceFetchResult) => void,
   onError: (message: string) => void,
   tzHours = 7
 ): Unsubscribe {
   const db = getFinanceDb();
-  const txQuery = query(
-    collection(db, 'users', uid, 'transactions'),
-    where('ownerId', '==', uid)
-  );
+  const baseCol = collection(db, 'users', uid, 'transactions');
+  let active = true;
+  let innerUnsub: Unsubscribe | null = null;
 
-  return onSnapshot(
-    txQuery,
+  const startOwnerFiltered = () => {
+    if (!active) return;
+    const filteredQuery = query(baseCol, where('ownerId', '==', uid));
+    innerUnsub = onSnapshot(
+      filteredQuery,
+      (snap) => {
+        onData(mapSnapshotDocs(snap.docs, tzHours));
+      },
+      (err) => {
+        onError(formatFinanceError(err));
+      }
+    );
+  };
+
+  innerUnsub = onSnapshot(
+    baseCol,
     (snap) => {
       onData(mapSnapshotDocs(snap.docs, tzHours));
     },
     (err) => {
-      onError(formatFinanceError(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('permission')) {
+        innerUnsub?.();
+        startOwnerFiltered();
+      } else {
+        onError(formatFinanceError(err));
+      }
     }
   );
+
+  return () => {
+    active = false;
+    innerUnsub?.();
+  };
 }
 
 /**
@@ -250,14 +349,20 @@ export function subscribeDailyExpenses(
 export async function fetchDailyExpensesFromServer(
   uid: string,
   tzHours = 7
-): Promise<FinanceExpenseTx[]> {
+): Promise<FinanceFetchResult> {
   const db = getFinanceDb();
-  const txQuery = query(
-    collection(db, 'users', uid, 'transactions'),
-    where('ownerId', '==', uid)
-  );
-  const snap = await getDocsFromServer(txQuery);
-  return mapSnapshotDocs(snap.docs, tzHours);
+  const baseCol = collection(db, 'users', uid, 'transactions');
+  try {
+    const snap = await getDocsFromServer(baseCol);
+    return mapSnapshotDocs(snap.docs, tzHours);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('permission')) {
+      const snap = await getDocsFromServer(query(baseCol, where('ownerId', '==', uid)));
+      return mapSnapshotDocs(snap.docs, tzHours);
+    }
+    throw err;
+  }
 }
 
 const FOOD_INCLUDE_RE =

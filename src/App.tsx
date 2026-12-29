@@ -1113,6 +1113,7 @@ export default function App() {
               lat={loc.lat}
               lng={loc.lng}
               tz={loc.tz}
+              userId={user?.uid}
               userName={user?.displayName || ''}
               tasks={tasks}
               onToggleTask={handleToggleTask}
@@ -1266,6 +1267,9 @@ export default function App() {
               fallbackLat={loc.lat}
               fallbackLng={loc.lng}
               isDark={isDark}
+              shifts={shifts}
+              shiftHours={shiftHours}
+              finance={financeExpenses}
               onToast={pushToast}
             />
           )}

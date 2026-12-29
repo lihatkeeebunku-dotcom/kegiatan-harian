@@ -36,6 +36,7 @@ export interface TimelineStay {
   matchedPlace?: SavedPlace;
   label: string;
   index: number; // 1-based stop number on map
+  pointIds: string[];
 }
 
 export interface TimelineMove {
@@ -254,6 +255,7 @@ export function buildDailyTimeline(
       matchedPlace: matched,
       label: matched?.name || defaultStopLabel(c.centerLat, c.centerLng, i + 1),
       index: i + 1,
+      pointIds: c.points.map((p) => p.id),
     };
 
     if (hasHomePlace && matched?.category !== 'home') {
@@ -325,6 +327,133 @@ export function buildDailyTimeline(
     trackedMinutes,
     hasHomePlace,
     pointCount: points.length,
+  };
+}
+
+export interface RecapDayBar {
+  dateKey: string;
+  distanceKm: number;
+  placesVisited: number;
+  minutesAway: number;
+  pointCount: number;
+}
+
+export interface RecapTopPlace {
+  key: string;
+  name: string;
+  category?: PlaceCategory;
+  daysVisited: number;
+  visitCount: number;
+  totalMinutes: number;
+  lat: number;
+  lng: number;
+}
+
+export interface MultiDayRecap {
+  totalDistanceKm: number;
+  avgDistanceKm: number;
+  activeDays: number;
+  avgMinutesAway: number;
+  hasHomePlace: boolean;
+  dailyBars: RecapDayBar[];
+  topPlaces: RecapTopPlace[];
+}
+
+export function buildMultiDayRecap(
+  points: LocationPoint[],
+  places: SavedPlace[],
+  dateKeys: string[]
+): MultiDayRecap {
+  const byDay = new Map<string, LocationPoint[]>();
+  for (const pt of points) {
+    if (!pt.dateKey) continue;
+    const arr = byDay.get(pt.dateKey) || [];
+    arr.push(pt);
+    byDay.set(pt.dateKey, arr);
+  }
+
+  const hasHomePlace = places.some((p) => p.category === 'home');
+  let totalDistanceKm = 0;
+  let totalAwayMinutes = 0;
+  let activeDays = 0;
+
+  const placeAgg = new Map<
+    string,
+    {
+      name: string;
+      category?: PlaceCategory;
+      days: Set<string>;
+      visitCount: number;
+      totalMinutes: number;
+      lat: number;
+      lng: number;
+    }
+  >();
+
+  const dailyBars: RecapDayBar[] = dateKeys.map((dk) => {
+    const dayPts = byDay.get(dk) || [];
+    if (dayPts.length === 0) {
+      return { dateKey: dk, distanceKm: 0, placesVisited: 0, minutesAway: 0, pointCount: 0 };
+    }
+    activeDays += 1;
+    const summary = buildDailyTimeline(dayPts, places);
+    totalDistanceKm += summary.totalDistanceKm;
+    totalAwayMinutes += hasHomePlace ? summary.minutesAwayFromHome : summary.trackedMinutes;
+
+    for (const s of summary.stays) {
+      const key = s.matchedPlace
+        ? `place:${s.matchedPlace.id}`
+        : `grid:${s.lat.toFixed(3)},${s.lng.toFixed(3)}`;
+      const existing = placeAgg.get(key);
+      if (existing) {
+        existing.days.add(dk);
+        existing.visitCount += 1;
+        existing.totalMinutes += s.durationMinutes;
+      } else {
+        placeAgg.set(key, {
+          name: s.matchedPlace?.name || `Titik ${s.lat.toFixed(3)}, ${s.lng.toFixed(3)}`,
+          category: s.matchedPlace?.category,
+          days: new Set([dk]),
+          visitCount: 1,
+          totalMinutes: s.durationMinutes,
+          lat: s.lat,
+          lng: s.lng,
+        });
+      }
+    }
+
+    return {
+      dateKey: dk,
+      distanceKm: summary.totalDistanceKm,
+      placesVisited: summary.placesVisited,
+      minutesAway: hasHomePlace ? summary.minutesAwayFromHome : summary.trackedMinutes,
+      pointCount: summary.pointCount,
+    };
+  });
+
+  const topPlaces: RecapTopPlace[] = Array.from(placeAgg.entries())
+    .map(([key, v]) => ({
+      key,
+      name: v.name,
+      category: v.category,
+      daysVisited: v.days.size,
+      visitCount: v.visitCount,
+      totalMinutes: v.totalMinutes,
+      lat: v.lat,
+      lng: v.lng,
+    }))
+    .sort((a, b) => b.daysVisited - a.daysVisited || b.totalMinutes - a.totalMinutes)
+    .slice(0, 6);
+
+  const roundedTotal = Math.round(totalDistanceKm * 10) / 10;
+  return {
+    totalDistanceKm: roundedTotal,
+    avgDistanceKm: activeDays > 0 ? Math.round((roundedTotal / activeDays) * 10) / 10 : 0,
+    activeDays,
+    avgMinutesAway: activeDays > 0 ? Math.round(totalAwayMinutes / activeDays) : 0,
+    hasHomePlace,
+    dailyBars,
+    topPlaces,
   };
 }
 

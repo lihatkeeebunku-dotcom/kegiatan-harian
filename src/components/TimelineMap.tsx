@@ -11,7 +11,9 @@ import {
 
 interface TimelineMapProps {
   routeCoords: Array<[number, number]>;
+  roadCoordsList?: Array<Array<[number, number]>>;
   stays: TimelineStay[];
+  stayLabels?: Record<string, string>;
   activeStayId: string | null;
   onSelectStay: (stayId: string) => void;
   fallbackCenter: [number, number];
@@ -23,7 +25,9 @@ const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 export function TimelineMap({
   routeCoords,
+  roadCoordsList,
   stays,
+  stayLabels,
   activeStayId,
   onSelectStay,
   fallbackCenter,
@@ -76,7 +80,7 @@ export function TimelineMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Draw route polyline and numbered stop markers
+  // Draw road-snapped polylines (or fallback route) and numbered stop markers
   useEffect(() => {
     const map = mapRef.current;
     const group = overlayLayerRef.current;
@@ -85,8 +89,16 @@ export function TimelineMap({
     group.clearLayers();
     markersByIdRef.current.clear();
 
-    if (routeCoords.length >= 2) {
-      L.polyline(routeCoords, {
+    const linesToDraw =
+      roadCoordsList && roadCoordsList.length > 0
+        ? roadCoordsList
+        : routeCoords.length >= 2
+          ? [routeCoords]
+          : [];
+
+    for (const line of linesToDraw) {
+      if (line.length < 2) continue;
+      L.polyline(line, {
         color: isDark ? '#9196ff' : '#5559e0',
         weight: 6,
         opacity: 0.24,
@@ -94,7 +106,7 @@ export function TimelineMap({
         lineCap: 'round',
       }).addTo(group);
 
-      L.polyline(routeCoords, {
+      L.polyline(line, {
         color: isDark ? '#a8acff' : '#5559e0',
         weight: 3.5,
         opacity: 0.92,
@@ -107,6 +119,7 @@ export function TimelineMap({
       const cat = stay.matchedPlace?.category;
       const color = cat ? PLACE_CATEGORY_COLORS[cat] : isDark ? '#9196ff' : '#5559e0';
       const isSelected = stay.id === activeStayId;
+      const displayLabel = stay.matchedPlace?.name || stayLabels?.[stay.id] || stay.label;
 
       const markerEl = document.createElement('div');
       markerEl.style.width = isSelected ? '32px' : '26px';
@@ -137,13 +150,13 @@ export function TimelineMap({
 
       const popupEl = document.createElement('div');
       popupEl.style.fontFamily = 'var(--font-sans)';
-      popupEl.style.minWidth = '150px';
+      popupEl.style.minWidth = '155px';
 
       const titleEl = document.createElement('div');
       titleEl.style.fontWeight = '700';
       titleEl.style.fontSize = '13px';
       titleEl.style.color = '#1b223b';
-      titleEl.textContent = stay.label;
+      titleEl.textContent = displayLabel;
       popupEl.appendChild(titleEl);
 
       if (cat) {
@@ -177,17 +190,19 @@ export function TimelineMap({
       markersByIdRef.current.set(stay.id, marker);
     }
 
-    // Fit bounds when route/stays change (not only selection)
-    if (routeCoords.length >= 2) {
-      const bounds = L.latLngBounds(routeCoords);
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
+    // Fit bounds when route/stays change
+    const allBoundsPts = linesToDraw.flat();
+    if (allBoundsPts.length >= 2) {
+      map.fitBounds(L.latLngBounds(allBoundsPts), { padding: [36, 36], maxZoom: 16 });
+    } else if (routeCoords.length >= 2) {
+      map.fitBounds(L.latLngBounds(routeCoords), { padding: [36, 36], maxZoom: 16 });
     } else if (stays.length === 1) {
       map.setView([stays[0].lat, stays[0].lng], 15, { animate: false });
     } else {
       map.setView(fallbackCenter, 13, { animate: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeCoords, stays, isDark, tzHours]);
+  }, [routeCoords, roadCoordsList, stays, stayLabels, isDark, tzHours]);
 
   // Focus active stop marker smoothly when clicked in the timeline list
   useEffect(() => {
