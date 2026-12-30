@@ -9,12 +9,25 @@ import type {
   WorkoutExercise,
 } from '../types';
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+async function postJson<T>(url: string, body: unknown, timeoutMs = 28_000): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Koneksi ke pelatih AI terlalu lama. Silakan coba lagi.');
+    }
+    throw new Error('Tidak dapat terhubung ke server AI. Periksa jaringan Anda.');
+  } finally {
+    window.clearTimeout(timer);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 404 || res.status === 405) {
@@ -80,6 +93,7 @@ export async function sendTrainerChat(payload: {
 export async function createTrainerPlan(payload: {
   condition: string;
   duration: string;
+  focus?: string;
   shiftLabel: string;
   recentRequests: string;
 }): Promise<{ pesan: string; latihan: WorkoutExercise[] }> {

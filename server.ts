@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { getPatientCountSummary } from './api/_patientCount.js';
 import { handleOwnTracksWebhook } from './api/_owntracks.js';
+import { runTrainerChat, runTrainerChecklist, runTrainerPlan } from './api/_trainer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -251,78 +252,24 @@ app.post('/api/ai/scan-shift', async (req, res) => {
 
 app.post('/api/ai/trainer-chat', async (req, res) => {
   try {
-    const { message, history, shiftLabel } = req.body ?? {};
-    if (typeof message !== 'string' || !message.trim()) {
-      res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
+    const ai = getAiClient();
+    const result = await runTrainerChat(ai, (req.body ?? {}) as Record<string, unknown>);
+    res.json(result);
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 400 && err instanceof Error) {
+      res.status(400).json({ error: err.message });
       return;
     }
-
-    const ai = getAiClient();
-    const safeHistory = Array.isArray(history)
-      ? history.slice(-10).map((m: { role?: string; content?: string }) => ({
-          role: m.role === 'assistant' ? 'assistant' : 'user',
-          content: String(m.content ?? '').slice(0, 1000),
-        }))
-      : [];
-
-    const conversationText = [
-      ...safeHistory.map((m) => `${m.role === 'user' ? 'Pengguna' : 'Pelatih'}: ${m.content}`),
-      `Pengguna: ${message.trim().slice(0, 1000)}`,
-    ].join('\n\n');
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: `Kamu pelatih kebugaran yang ramah, jawab ringkas dalam bahasa Indonesia tanpa markdown. Shift pengguna hari ini: ${String(shiftLabel || 'tidak diketahui')}. Sesuaikan intensitas dengan kelelahan shift. Jika ada nyeri dada, pusing, sesak, atau cedera, sarankan berhenti dan periksa ke dokter.`,
-      input: conversationText,
-      store: false,
-      generation_config: { thinking_level: 'low' },
-    });
-
-    res.json({ text: interaction.output_text?.trim() || '' });
-  } catch (err) {
     handleAiError(res, err, 'Pelatih AI gagal merespons. Silakan coba lagi.');
   }
 });
 
 app.post('/api/ai/trainer-plan', async (req, res) => {
   try {
-    const { condition, duration, shiftLabel, recentRequests } = req.body ?? {};
     const ai = getAiClient();
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction:
-        'Kamu pelatih kebugaran ramah yang menyusun latihan aman tanpa alat dalam bahasa Indonesia.',
-      input: `Susun latihan aman tanpa alat. Kondisi: ${String(condition || 'Segar')}. Durasi: ${String(duration || '10 menit')}. Shift hari ini: ${String(shiftLabel || 'tidak diketahui')}. Permintaan terakhir pengguna: ${String(recentRequests || 'tidak ada')}. Sertakan pemanasan, istirahat, dan pendinginan sebagai gerakan tersendiri.`,
-      store: false,
-      generation_config: { thinking_level: 'low' },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            pesan: { type: 'string', description: 'Semangat singkat dalam bahasa Indonesia.' },
-            latihan: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  nama: { type: 'string' },
-                  cara: { type: 'string', description: 'Satu kalimat instruksi jelas.' },
-                  detik: { type: 'integer' },
-                },
-                required: ['nama', 'cara', 'detik'],
-              },
-            },
-          },
-          required: ['pesan', 'latihan'],
-        },
-      },
-    });
-
-    const parsed = JSON.parse(interaction.output_text?.trim() || '{"pesan":"","latihan":[]}');
-    res.json(parsed);
+    const result = await runTrainerPlan(ai, (req.body ?? {}) as Record<string, unknown>);
+    res.json(result);
   } catch (err) {
     handleAiError(res, err, 'Gagal menyusun rencana latihan AI.');
   }
@@ -330,42 +277,15 @@ app.post('/api/ai/trainer-plan', async (req, res) => {
 
 app.post('/api/ai/trainer-checklist', async (req, res) => {
   try {
-    const { history } = req.body ?? {};
-    if (!Array.isArray(history) || history.length === 0) {
-      res.status(400).json({ error: 'Belum ada obrolan dengan pelatih.' });
+    const ai = getAiClient();
+    const result = await runTrainerChecklist(ai, (req.body ?? {}) as Record<string, unknown>);
+    res.json(result);
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 400 && err instanceof Error) {
+      res.status(400).json({ error: err.message });
       return;
     }
-
-    const ai = getAiClient();
-    const recent = history.slice(-6).map((m: { role?: string; content?: string }) => ({
-      role: m.role === 'assistant' ? 'assistant' : 'user',
-      content: String(m.content ?? '').slice(0, 800),
-    }));
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Dari obrolan pelatih dan pengguna ini, buat ceklist latihan hari ini, maksimal 8 butir, hanya yang disarankan pelatih dan sesuai keluhan terbaru. Jika tidak ada latihan yang disarankan, kosongkan array. Obrolan: ${JSON.stringify(recent)}`,
-      store: false,
-      generation_config: { thinking_level: 'low' },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            butir: {
-              type: 'array',
-              items: { type: 'string' },
-            },
-          },
-          required: ['butir'],
-        },
-      },
-    });
-
-    const parsed = JSON.parse(interaction.output_text?.trim() || '{"butir":[]}');
-    res.json(parsed);
-  } catch (err) {
     handleAiError(res, err, 'Gagal membuat ceklist latihan dari obrolan.');
   }
 });
