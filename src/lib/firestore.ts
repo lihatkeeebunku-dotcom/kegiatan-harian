@@ -4,13 +4,17 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -24,7 +28,23 @@ import type {
   WidgetConfig,
 } from '../types';
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createPersistentDb(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createPersistentDb();
 
 export enum OperationType {
   CREATE = 'create',

@@ -40,6 +40,7 @@ export interface PatientCountResult {
   shiftFilled: { P: number; S: number; M: number };
   updatedAt: string;
   notFound?: boolean;
+  latestSheetName?: string;
 }
 
 interface SheetTab {
@@ -53,8 +54,11 @@ interface GridCell {
 }
 
 const TABS_CACHE_TTL_MS = 2 * 60 * 60_000;
+const TABS_MISS_REFRESH_MS = 2 * 60_000;
 const COUNT_CACHE_TTL_MS = 3 * 60_000;
-const UPSTREAM_TIMEOUT_MS = 12_000;
+const NOT_FOUND_CACHE_TTL_MS = 45_000;
+const EDIT_TIMEOUT_MS = 4_500;
+const UPSTREAM_TIMEOUT_MS = 9_000;
 
 const sheetTabsCache = new Map<string, { fetchedAt: number; tabs: SheetTab[] }>();
 const patientCountCache = new Map<string, { fetchedAt: number; payload: PatientCountResult }>();
@@ -109,6 +113,54 @@ function matchDateTab(tabs: SheetTab[], isoDate: string): SheetTab | null {
   }
 
   return null;
+}
+
+function parseTabDateKey(tabName: string): number {
+  const low = tabName.toLowerCase();
+  if (low.includes('template') || low.includes('duplikasi')) return 0;
+  const compact = low.replace(/\s+/g, '');
+  let m = /^0*(\d{1,2})([a-z]+)(20\d{2})/.exec(compact);
+  let year = 0;
+  let day = 0;
+  let monthWord = '';
+  if (m) {
+    day = Number(m[1]);
+    monthWord = m[2];
+    year = Number(m[3]);
+  } else {
+    m = /^0*(\d{1,2})([a-z]+)(\d{2})$/.exec(compact);
+    if (!m) return 0;
+    day = Number(m[1]);
+    monthWord = m[2];
+    year = 2000 + Number(m[3]);
+  }
+  const monthIdx = ID_MONTH_STEMS.findIndex((stem) => monthWord.startsWith(stem));
+  if (monthIdx < 0 || day < 1 || day > 31 || year < 2020 || year > 2100) return 0;
+  return year * 10000 + (monthIdx + 1) * 100 + day;
+}
+
+function findLatestDateTabName(tabs: SheetTab[], referenceIsoDate: string): string | undefined {
+  const refNum = Number(referenceIsoDate.replace(/-/g, '')) || 0;
+  let bestKey = 0;
+  let bestName: string | undefined;
+  for (const tab of tabs) {
+    const key = parseTabDateKey(tab.name);
+    if (key === 0) continue;
+    if (refNum > 0 && key > refNum) continue;
+    if (key > bestKey) {
+      bestKey = key;
+      bestName = tab.name.trim();
+    }
+  }
+  return bestName;
+}
+
+function decodeEscapedTabName(raw: string): string {
+  return raw
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\\//g, '/')
+    .replace(/\\"/g, '"')
+    .trim();
 }
 
 function isRealPatientEntry(raw: string): boolean {
@@ -271,40 +323,102 @@ function parseSheetHtmlGrid(html: string): GridCell[][] {
   return grid.map((row) => row.map((c) => c || { bg: '', text: '' }));
 }
 
-async function fetchSheetTabs(sheetId: string): Promise<SheetTab[]> {
-  const cached = sheetTabsCache.get(sheetId);
-  if (cached && Date.now() - cached.fetchedAt < TABS_CACHE_TTL_MS) {
-    return cached.tabs;
+function extractTabsFromEditHtml(html: string): SheetTab[] {
+  const seen = new Set<string>();
+  const tabs: SheetTab[] = [];
+  const re = /\[\d+,\d+,\\"(\d+)\\",\[\{\\"1\\":\[\[0,0,\\"([^"\\]+)\\"\]/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html)) !== null) {
+    const gid = match[1];
+    if (seen.has(gid)) continue;
+    seen.add(gid);
+    tabs.push({ gid, name: decodeEscapedTabName(match[2]) });
   }
-  const existingPromise = inFlightTabs.get(sheetId);
-  if (existingPromise) return existingPromise;
+  return tabs;
+}
+
+function extractTabsFromHtmlView(html: string): SheetTab[] {
+  const seen = new Set<string>();
+  const tabs: SheetTab[] = [];
+  const re = /name:\s*"([^"]+)",\s*pageUrl:\s*"[^"]*",\s*gid:\s*"?(\d+)"?/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html)) !== null) {
+    const gid = match[2];
+    if (seen.has(gid)) continue;
+    seen.add(gid);
+    tabs.push({ name: match[1].trim(), gid });
+  }
+  return tabs;
+}
+
+async function fetchSheetTabs(
+  sheetId: string,
+  forceRefresh = false
+): Promise<{ tabs: SheetTab[]; fetchedAt: number }> {
+  const cached = sheetTabsCache.get(sheetId);
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < TABS_CACHE_TTL_MS) {
+    return cached;
+  }
+  if (!forceRefresh) {
+    const existingPromise = inFlightTabs.get(sheetId);
+    if (existingPromise) {
+      const tabs = await existingPromise;
+      return sheetTabsCache.get(sheetId) || { tabs, fetchedAt: Date.now() };
+    }
+  }
 
   const task = (async () => {
-    const resp = await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/htmlview`, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    if (!resp.ok) {
-      throw new Error(`HTTP_${resp.status}`);
+    let tabs: SheetTab[] = [];
+
+    // Primary fast path: /edit?usp=sharing embeds all sheet tabs & gids (~0.5–0.8s vs 12–29s on /htmlview)
+    try {
+      const editResp = await fetch(
+        `https://docs.google.com/spreadsheets/d/${sheetId}/edit?usp=sharing`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(EDIT_TIMEOUT_MS),
+        }
+      );
+      if (editResp.ok) {
+        tabs = extractTabsFromEditHtml(await editResp.text());
+      }
+    } catch {
+      // Fall back to /htmlview below
     }
-    const html = await resp.text();
-    const tabs: SheetTab[] = [];
-    const re = /name:\s*"([^"]+)",\s*pageUrl:\s*"[^"]*",\s*gid:\s*"?(\d+)"?/g;
-    let match: RegExpExecArray | null;
-    while ((match = re.exec(html)) !== null) {
-      tabs.push({ name: match[1], gid: match[2] });
-    }
+
+    // Fallback: /htmlview
     if (tabs.length === 0) {
+      try {
+        const resp = await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/htmlview`, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+        if (resp.ok) {
+          tabs = extractTabsFromHtmlView(await resp.text());
+        }
+      } catch {
+        // Fall through to stale cache check below
+      }
+    }
+
+    if (tabs.length === 0) {
+      if (cached && cached.tabs.length > 0) {
+        return cached.tabs;
+      }
       throw new Error('NO_TABS_FOUND');
     }
-    sheetTabsCache.set(sheetId, { fetchedAt: Date.now(), tabs });
+    const fetchedAt = Date.now();
+    sheetTabsCache.set(sheetId, { fetchedAt, tabs });
     return tabs;
   })().finally(() => {
     inFlightTabs.delete(sheetId);
   });
 
-  inFlightTabs.set(sheetId, task);
-  return task;
+  if (!forceRefresh) {
+    inFlightTabs.set(sheetId, task);
+  }
+  const tabs = await task;
+  return sheetTabsCache.get(sheetId) || { tabs, fetchedAt: Date.now() };
 }
 
 async function fetchAndCountSheetByGid(
@@ -419,7 +533,8 @@ export async function getPatientCountSummary(params: {
 
   const cacheKey = `${rawSheetId}:${rawDate}`;
   const cached = patientCountCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < COUNT_CACHE_TTL_MS && !params.force) {
+  const effectiveTtl = cached?.payload.notFound ? NOT_FOUND_CACHE_TTL_MS : COUNT_CACHE_TTL_MS;
+  if (cached && Date.now() - cached.fetchedAt < effectiveTtl && !params.force) {
     return { status: 200, body: cached.payload };
   }
 
@@ -429,7 +544,7 @@ export async function getPatientCountSummary(params: {
   }
 
   const task = (async (): Promise<{ status: number; body: PatientCountResult | { error: string } }> => {
-    // Fast-path: use remembered gid directly so we skip the slow full-workbook /htmlview download
+    // Fast-path: use remembered gid directly so we skip tab discovery completely
     const knownGid = hintGid || cached?.payload.gid || '';
     if (knownGid) {
       try {
@@ -448,24 +563,35 @@ export async function getPatientCountSummary(params: {
       }
     }
 
-    const tabs = await fetchSheetTabs(rawSheetId);
-    const matchedTab = matchDateTab(tabs, rawDate);
+    let tabResult = await fetchSheetTabs(rawSheetId, Boolean(params.force));
+    let matchedTab = matchDateTab(tabResult.tabs, rawDate);
+
+    // If tab isn't found and cached tabs are older than 2 minutes, re-check once for newly created morning tabs
+    if (!matchedTab && !params.force && Date.now() - tabResult.fetchedAt >= TABS_MISS_REFRESH_MS) {
+      try {
+        tabResult = await fetchSheetTabs(rawSheetId, true);
+        matchedTab = matchDateTab(tabResult.tabs, rawDate);
+      } catch {
+        // Keep previous tab list to report latest available date
+      }
+    }
+
     if (!matchedTab) {
-      return {
-        status: 200,
-        body: {
-          ok: true,
-          date: rawDate,
-          sheetName: '',
-          patientCount: null,
-          movedCount: 0,
-          deceasedCount: 0,
-          totalSlots: 0,
-          shiftFilled: { P: 0, S: 0, M: 0 },
-          updatedAt: new Date().toISOString(),
-          notFound: true,
-        },
+      const notFoundPayload: PatientCountResult = {
+        ok: true,
+        date: rawDate,
+        sheetName: '',
+        patientCount: null,
+        movedCount: 0,
+        deceasedCount: 0,
+        totalSlots: 0,
+        shiftFilled: { P: 0, S: 0, M: 0 },
+        updatedAt: new Date().toISOString(),
+        notFound: true,
+        latestSheetName: findLatestDateTabName(tabResult.tabs, rawDate),
       };
+      patientCountCache.set(cacheKey, { fetchedAt: Date.now(), payload: notFoundPayload });
+      return { status: 200, body: notFoundPayload };
     }
 
     const payload = await fetchAndCountSheetByGid(

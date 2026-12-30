@@ -254,7 +254,6 @@ export function useInterLiveSchedule(tz = 7): FootballMatch[] | null {
       if (
         cached &&
         cached.tz === tz &&
-        Date.now() - cached.savedAt < INTER_CACHE_TTL &&
         Array.isArray(cached.data) &&
         cached.data.length > 0
       ) {
@@ -276,12 +275,13 @@ export function useInterLiveSchedule(tz = 7): FootballMatch[] | null {
       if (
         cached &&
         cached.tz === tz &&
-        Date.now() - cached.savedAt < INTER_CACHE_TTL &&
         Array.isArray(cached.data) &&
         cached.data.length > 0
       ) {
         setFixtures(cached.data);
-        return;
+        if (Date.now() - cached.savedAt < INTER_CACHE_TTL) {
+          return;
+        }
       }
     } catch {
       // Ignore

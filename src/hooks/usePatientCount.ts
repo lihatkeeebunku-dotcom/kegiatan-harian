@@ -4,6 +4,7 @@ export const DEFAULT_HANDOVER_SHEET_ID = '14SHv1TM_WrVIUX-SDIgEaNGR90PXiWix';
 export const HANDOVER_SHEET_KEY = 'jaga_handover_sheet_id';
 const COUNT_CACHE_PREFIX = 'jaga_patient_count_v3_';
 const COUNT_CACHE_TTL = 5 * 60 * 1000;
+const NOT_FOUND_CACHE_TTL = 60 * 1000;
 
 export interface PatientCountData {
   date: string;
@@ -16,6 +17,7 @@ export interface PatientCountData {
   shiftFilled: { P: number; S: number; M: number };
   updatedAt: string;
   notFound?: boolean;
+  latestSheetName?: string;
 }
 
 export function extractSpreadsheetId(input: string): string {
@@ -47,38 +49,78 @@ export function saveHandoverSheetId(sheetIdOrUrl: string): string {
   return id;
 }
 
+interface CachedPatientEntry {
+  savedAt: number;
+  data: PatientCountData;
+}
+
+const memoryPatientCache = new Map<string, CachedPatientEntry>();
+
+function makeCacheKey(sheetId: string, dateIso: string): string {
+  return `${COUNT_CACHE_PREFIX}${sheetId}_${dateIso}`;
+}
+
+function readCachedEntry(sheetId: string, dateIso: string): CachedPatientEntry | null {
+  if (!sheetId || !dateIso) return null;
+  const key = makeCacheKey(sheetId, dateIso);
+  const mem = memoryPatientCache.get(key);
+  if (mem?.data && mem.data.date === dateIso) return mem;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || 'null') as CachedPatientEntry | null;
+    if (parsed?.data && parsed.data.date === dateIso) {
+      memoryPatientCache.set(key, parsed);
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return null;
+}
+
+function writeCachedEntry(sheetId: string, dateIso: string, data: PatientCountData) {
+  const key = makeCacheKey(sheetId, dateIso);
+  const entry: CachedPatientEntry = { savedAt: Date.now(), data };
+  memoryPatientCache.set(key, entry);
+  try {
+    localStorage.setItem(key, JSON.stringify(entry));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 export function usePatientCount(dateIso: string, sheetId?: string) {
   const activeSheetId = sheetId !== undefined ? sheetId : loadHandoverSheetId();
-  const [data, setData] = useState<PatientCountData | null>(null);
+  const [data, setData] = useState<PatientCountData | null>(() => {
+    const hit = readCachedEntry(activeSheetId, dateIso);
+    return hit ? hit.data : null;
+  });
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     if (!activeSheetId || !dateIso) {
       setData(null);
       setLoading(false);
+      setError(false);
       return;
     }
 
-    const cacheKey = `${COUNT_CACHE_PREFIX}${activeSheetId}_${dateIso}`;
+    const cached = readCachedEntry(activeSheetId, dateIso);
     let knownGid = '';
     let cacheFresh = false;
-    try {
-      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null') as {
-        savedAt: number;
-        data: PatientCountData;
-      } | null;
-      if (cached?.data) {
-        // Stale-while-revalidate: always show last known count immediately (0 ms)
-        setData(cached.data);
-        if (cached.data.gid && /^\d{1,16}$/.test(cached.data.gid)) {
-          knownGid = cached.data.gid;
-        }
-        cacheFresh = Date.now() - cached.savedAt < COUNT_CACHE_TTL;
+    if (cached) {
+      // Stale-while-revalidate: render cached count or status immediately (0 ms)
+      setData(cached.data);
+      if (cached.data.gid && /^\d{1,16}$/.test(cached.data.gid)) {
+        knownGid = cached.data.gid;
       }
-    } catch {
-      // Ignore cache error
+      const ttl = cached.data.notFound ? NOT_FOUND_CACHE_TTL : COUNT_CACHE_TTL;
+      cacheFresh = Date.now() - cached.savedAt < ttl;
+    } else {
+      setData(null);
     }
+    setError(false);
 
     if (reloadTick === 0 && cacheFresh) {
       setLoading(false);
@@ -101,7 +143,10 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
         const clean: PatientCountData = {
           date: json.date,
           sheetName: json.sheetName,
-          gid: typeof json.gid === 'string' && /^\d{1,16}$/.test(json.gid) ? json.gid : knownGid || undefined,
+          gid:
+            typeof json.gid === 'string' && /^\d{1,16}$/.test(json.gid)
+              ? json.gid
+              : knownGid || undefined,
           patientCount: typeof json.patientCount === 'number' ? json.patientCount : null,
           movedCount: Number(json.movedCount) || 0,
           deceasedCount: Number(json.deceasedCount) || 0,
@@ -113,17 +158,18 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
           },
           updatedAt: json.updatedAt,
           notFound: json.notFound,
+          latestSheetName:
+            typeof json.latestSheetName === 'string' ? json.latestSheetName : undefined,
         };
         setData(clean);
+        setError(false);
         setLoading(false);
-        try {
-          localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data: clean }));
-        } catch {
-          // Ignore quota errors
-        }
+        writeCachedEntry(activeSheetId, dateIso, clean);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setError(true);
         setLoading(false);
       });
 
@@ -136,6 +182,7 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
   return {
     data,
     loading,
+    error,
     enabled: Boolean(activeSheetId),
     reload: () => setReloadTick((t) => t + 1),
   };

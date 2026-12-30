@@ -310,6 +310,20 @@ export default function App() {
       );
     };
 
+    const lastSliceSig = new Map<string, string>();
+    const applyIfChanged = <T,>(
+      key: string,
+      value: T,
+      setter: (v: T) => void,
+      storageKey: string
+    ) => {
+      const sig = JSON.stringify(value);
+      if (lastSliceSig.get(key) === sig) return;
+      lastSliceSig.set(key, sig);
+      setter(value);
+      saveLocal(storageKey, value);
+    };
+
     const unsubState = subscribeUserState(
       cloudUid,
       (data, exists) => {
@@ -317,38 +331,36 @@ export default function App() {
         cloudSyncMetaRef.current.stateLoaded = true;
         cloudSyncMetaRef.current.stateExists = exists;
         if (exists && data) {
-          if (data.loc) {
-            setLoc(data.loc);
-            saveLocal('loc', data.loc);
-          }
+          if (data.loc) applyIfChanged('loc', data.loc, setLoc, 'loc');
           if (data.shiftHours) {
-            setShiftHours(data.shiftHours);
-            saveLocal('jaga_shift_hours', data.shiftHours);
+            applyIfChanged('shiftHours', data.shiftHours, setShiftHours, 'jaga_shift_hours');
           }
           if (data.prayerAlerts) {
-            setPrayerAlerts(data.prayerAlerts);
-            saveLocal('jaga_prayer_alerts', data.prayerAlerts);
+            applyIfChanged('prayerAlerts', data.prayerAlerts, setPrayerAlerts, 'jaga_prayer_alerts');
           }
-          if (data.shifts) {
-            setShifts(data.shifts);
-            saveLocal('shifts', data.shifts);
-          }
+          if (data.shifts) applyIfChanged('shifts', data.shifts, setShifts, 'shifts');
           if (data.shiftPartners) {
-            setShiftPartners(data.shiftPartners);
-            saveLocal('jaga_shift_partners', data.shiftPartners);
+            applyIfChanged(
+              'shiftPartners',
+              data.shiftPartners,
+              setShiftPartners,
+              'jaga_shift_partners'
+            );
           }
           if (data.workoutDoneMap) {
-            setWorkoutDoneMap(data.workoutDoneMap);
-            saveLocal('done', data.workoutDoneMap);
+            applyIfChanged('workoutDoneMap', data.workoutDoneMap, setWorkoutDoneMap, 'done');
           }
           if (Array.isArray(data.widgets) && data.widgets.length > 0) {
             const nextWidgets = normalizeWidgets(data.widgets);
-            setWidgets(nextWidgets);
-            saveLocal('jaga_widgets', nextWidgets);
+            applyIfChanged('widgets', nextWidgets, setWidgets, 'jaga_widgets');
           }
           if (typeof data.compactWidgets === 'boolean') {
-            setCompactWidgets(data.compactWidgets);
-            saveLocal('jaga_widgets_compact', data.compactWidgets);
+            applyIfChanged(
+              'compactWidgets',
+              data.compactWidgets,
+              setCompactWidgets,
+              'jaga_widgets_compact'
+            );
           }
         }
         checkAllReady();
@@ -364,8 +376,7 @@ export default function App() {
         cloudSyncMetaRef.current.tasksLoaded = true;
         cloudSyncMetaRef.current.taskCount = cloudTasks.length;
         if (cloudTasks.length > 0 || hadCloudTasks || cloudSyncMetaRef.current.stateExists) {
-          setTasks(cloudTasks);
-          saveLocal('jaga_tasks', cloudTasks);
+          applyIfChanged('tasks', cloudTasks, setTasks, 'jaga_tasks');
         }
         checkAllReady();
       },

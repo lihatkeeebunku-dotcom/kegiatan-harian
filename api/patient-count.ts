@@ -38,7 +38,7 @@ export default async function handler(req: QueryReq, res: ApiRes) {
     res.setHeader?.(
       'Cache-Control',
       !force && result.status === 200
-        ? 'public, s-maxage=60, stale-while-revalidate=300'
+        ? 'public, s-maxage=60, stale-while-revalidate=600'
         : 'no-store'
     );
     res.status(result.status).json(result.body);

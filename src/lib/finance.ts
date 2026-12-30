@@ -11,7 +11,10 @@ import {
   collection,
   getDocsFromServer,
   getFirestore,
+  initializeFirestore,
   onSnapshot,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   query,
   where,
   type Firestore,
@@ -49,8 +52,96 @@ export function getFinanceAuth() {
 
 function getFinanceDb(): Firestore {
   if (cachedDb) return cachedDb;
-  cachedDb = getFirestore(getFinanceApp(), FINANCE_CONFIG.firestoreDatabaseId);
+  try {
+    cachedDb = initializeFirestore(
+      getFinanceApp(),
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      FINANCE_CONFIG.firestoreDatabaseId
+    );
+  } catch {
+    cachedDb = getFirestore(getFinanceApp(), FINANCE_CONFIG.firestoreDatabaseId);
+  }
   return cachedDb;
+}
+
+const FINANCE_CACHE_KEY = 'jaga_finance_cache_v1';
+const FINANCE_MODE_KEY = 'jaga_finance_qmode_v1';
+
+type FinanceQueryMode = 'direct' | 'owner';
+
+function loadQueryMode(uid: string): FinanceQueryMode {
+  try {
+    const raw = localStorage.getItem(`${FINANCE_MODE_KEY}_${uid}`);
+    return raw === 'owner' ? 'owner' : 'direct';
+  } catch {
+    return 'direct';
+  }
+}
+
+function saveQueryMode(uid: string, mode: FinanceQueryMode) {
+  try {
+    localStorage.setItem(`${FINANCE_MODE_KEY}_${uid}`, mode);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadCachedFinanceSnapshot(uid?: string): {
+  uid: string;
+  items: FinanceExpenseTx[];
+  rawDocCount: number;
+  skippedCount: number;
+  lastSyncedAt: string;
+} | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FINANCE_CACHE_KEY) || 'null') as {
+      uid?: string;
+      items?: FinanceExpenseTx[];
+      rawDocCount?: number;
+      skippedCount?: number;
+      lastSyncedAt?: string;
+    } | null;
+    if (!raw || !Array.isArray(raw.items) || !raw.uid) return null;
+    if (uid && raw.uid !== uid) return null;
+    return {
+      uid: raw.uid,
+      items: raw.items,
+      rawDocCount: Number(raw.rawDocCount) || raw.items.length,
+      skippedCount: Number(raw.skippedCount) || 0,
+      lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedFinanceSnapshot(uid: string, res: FinanceFetchResult, lastSyncedAt: string) {
+  try {
+    localStorage.setItem(
+      FINANCE_CACHE_KEY,
+      JSON.stringify({
+        uid,
+        items: res.items.slice(0, 200),
+        rawDocCount: res.rawDocCount,
+        skippedCount: res.skippedCount,
+        lastSyncedAt,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearCachedFinanceSnapshot() {
+  try {
+    localStorage.removeItem(FINANCE_CACHE_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 export interface FinanceExpenseTx {
@@ -416,6 +507,7 @@ export function subscribeDailyExpenses(
     innerUnsub = onSnapshot(
       filteredQuery,
       (snap) => {
+        saveQueryMode(uid, 'owner');
         onData(mapSnapshotDocs(snap.docs, tzHours));
       },
       (err) => {
@@ -424,21 +516,26 @@ export function subscribeDailyExpenses(
     );
   };
 
-  innerUnsub = onSnapshot(
-    baseCol,
-    (snap) => {
-      onData(mapSnapshotDocs(snap.docs, tzHours));
-    },
-    (err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('permission')) {
-        innerUnsub?.();
-        startOwnerFiltered();
-      } else {
-        onError(formatFinanceError(err));
+  if (loadQueryMode(uid) === 'owner') {
+    startOwnerFiltered();
+  } else {
+    innerUnsub = onSnapshot(
+      baseCol,
+      (snap) => {
+        saveQueryMode(uid, 'direct');
+        onData(mapSnapshotDocs(snap.docs, tzHours));
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('permission')) {
+          innerUnsub?.();
+          startOwnerFiltered();
+        } else {
+          onError(formatFinanceError(err));
+        }
       }
-    }
-  );
+    );
+  }
 
   return () => {
     active = false;
@@ -455,13 +552,19 @@ export async function fetchDailyExpensesFromServer(
 ): Promise<FinanceFetchResult> {
   const db = getFinanceDb();
   const baseCol = collection(db, 'users', uid, 'transactions');
+  if (loadQueryMode(uid) === 'owner') {
+    const snap = await getDocsFromServer(query(baseCol, where('ownerId', '==', uid)));
+    return mapSnapshotDocs(snap.docs, tzHours);
+  }
   try {
     const snap = await getDocsFromServer(baseCol);
+    saveQueryMode(uid, 'direct');
     return mapSnapshotDocs(snap.docs, tzHours);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('permission')) {
       const snap = await getDocsFromServer(query(baseCol, where('ownerId', '==', uid)));
+      saveQueryMode(uid, 'owner');
       return mapSnapshotDocs(snap.docs, tzHours);
     }
     throw err;

@@ -35,12 +35,14 @@ function makeCacheKey(lat: number, lng: number, tz: number): string {
   return `${lat.toFixed(2)},${lng.toFixed(2)},${tz}`;
 }
 
-function loadWeatherCache(key: string): WeatherForecast | null {
+function loadWeatherCache(key: string): { data: WeatherForecast; isFresh: boolean } | null {
   try {
     const raw = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || 'null') as WeatherForecast | null;
     if (!raw || raw.key !== key || typeof raw.fetchedAt !== 'number') return null;
-    if (Date.now() - raw.fetchedAt > CACHE_TTL_MS) return null;
-    return raw;
+    return {
+      data: raw,
+      isFresh: Date.now() - raw.fetchedAt <= CACHE_TTL_MS,
+    };
   } catch {
     return null;
   }
@@ -56,13 +58,15 @@ function saveWeatherCache(data: WeatherForecast) {
 
 export function useWeather(lat: number, lng: number, tz: number): WeatherForecast | null {
   const key = makeCacheKey(lat, lng, tz);
-  const [forecast, setForecast] = useState<WeatherForecast | null>(() => loadWeatherCache(key));
+  const [forecast, setForecast] = useState<WeatherForecast | null>(
+    () => loadWeatherCache(key)?.data ?? null
+  );
 
   useEffect(() => {
     const cached = loadWeatherCache(key);
     if (cached) {
-      setForecast(cached);
-      return;
+      setForecast(cached.data);
+      if (cached.isFresh) return;
     }
 
     const controller = new AbortController();

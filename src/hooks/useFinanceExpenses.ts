@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  clearCachedFinanceSnapshot,
   connectFinanceAccount,
   disconnectFinanceAccount,
   fetchDailyExpensesFromServer,
   FINANCE_PROJECT_ID,
+  loadCachedFinanceSnapshot,
+  saveCachedFinanceSnapshot,
   subscribeDailyExpenses,
   subscribeFinanceAuth,
   type FinanceDiagnosticInfo,
@@ -33,39 +36,70 @@ export interface FinanceExpensesState {
  * so HomeDashboard, TimelineView, and ProgressView reuse a single Firestore subscription,
  * with automatic server re-sync on focus/resume/reconnect and manual refresh support.
  */
+const BACKGROUND_REFRESH_MIN_MS = 5 * 60_000;
+
 export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
+  const initialCacheRef = useRef<ReturnType<typeof loadCachedFinanceSnapshot> | undefined>(undefined);
+  if (initialCacheRef.current === undefined) {
+    initialCacheRef.current = loadCachedFinanceSnapshot();
+  }
+  const initialCache = initialCacheRef.current;
+
   const [financeUser, setFinanceUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [expenses, setExpenses] = useState<FinanceExpenseTx[] | null>(null);
-  const [rawDocCount, setRawDocCount] = useState(0);
-  const [skippedCount, setSkippedCount] = useState(0);
+  const [expenses, setExpenses] = useState<FinanceExpenseTx[] | null>(
+    () => initialCache?.items ?? null
+  );
+  const [rawDocCount, setRawDocCount] = useState(() => initialCache?.rawDocCount ?? 0);
+  const [skippedCount, setSkippedCount] = useState(() => initialCache?.skippedCount ?? 0);
   const [diagnostics, setDiagnostics] = useState<FinanceDiagnosticInfo | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(
+    () => initialCache?.lastSyncedAt ?? null
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lastServerSyncMsRef = useRef<number>(0);
 
   useEffect(() => {
     const unsub = subscribeFinanceAuth((u) => {
       setFinanceUser(u);
       setAuthReady(true);
       if (!u) {
+        clearCachedFinanceSnapshot();
         setExpenses(null);
         setRawDocCount(0);
         setSkippedCount(0);
         setDiagnostics(null);
+        setLastSyncedAt(null);
+        lastServerSyncMsRef.current = 0;
+        return;
+      }
+      const userCache = loadCachedFinanceSnapshot(u.uid);
+      if (userCache) {
+        setExpenses((cur) => cur ?? userCache.items);
+        setRawDocCount((cur) => cur || userCache.rawDocCount);
+        setSkippedCount((cur) => cur || userCache.skippedCount);
+        setLastSyncedAt((cur) => cur ?? userCache.lastSyncedAt);
+      } else {
+        setExpenses(null);
+        setRawDocCount(0);
+        setSkippedCount(0);
         setLastSyncedAt(null);
       }
     });
     return () => unsub();
   }, []);
 
-  const applyResult = useCallback((res: FinanceFetchResult) => {
+  const applyResult = useCallback((uid: string, res: FinanceFetchResult) => {
+    const syncedAt = new Date().toISOString();
+    lastServerSyncMsRef.current = Date.now();
     setExpenses(res.items);
     setRawDocCount(res.rawDocCount);
     setSkippedCount(res.skippedCount);
     setDiagnostics(res.diagnostics);
-    setLastSyncedAt(new Date().toISOString());
+    setLastSyncedAt(syncedAt);
+    saveCachedFinanceSnapshot(uid, res, syncedAt);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -74,7 +108,7 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
     setErrorMsg(null);
     try {
       const res = await fetchDailyExpensesFromServer(financeUser.uid, tzHours);
-      applyResult(res);
+      applyResult(financeUser.uid, res);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('permission')) {
@@ -91,33 +125,32 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
 
   useEffect(() => {
     if (!financeUser) return;
+    const uid = financeUser.uid;
     setErrorMsg(null);
+    // Single live real-time subscription (backed by persistent IndexedDB cache)
     const unsub = subscribeDailyExpenses(
-      financeUser.uid,
-      (res) => applyResult(res),
+      uid,
+      (res) => applyResult(uid, res),
       (msg) => setErrorMsg(msg),
       tzHours
     );
 
-    const handleResume = () => {
-      if (document.visibilityState === 'visible') {
-        void fetchDailyExpensesFromServer(financeUser.uid, tzHours)
-          .then(applyResult)
-          .catch(() => {
-            // Silent background refresh fallback; live listener handles errors
-          });
-      }
+    // Only force a server catch-up on reconnect if the last sync is stale (> 5 min),
+    // preventing wasteful full-collection getDocsFromServer reads on every tab focus.
+    const handleOnline = () => {
+      if (Date.now() - lastServerSyncMsRef.current < BACKGROUND_REFRESH_MIN_MS) return;
+      void fetchDailyExpensesFromServer(uid, tzHours)
+        .then((res) => applyResult(uid, res))
+        .catch(() => {
+          // Live listener handles reconnection & errors
+        });
     };
 
-    document.addEventListener('visibilitychange', handleResume);
-    window.addEventListener('focus', handleResume);
-    window.addEventListener('online', handleResume);
+    window.addEventListener('online', handleOnline);
 
     return () => {
       unsub();
-      document.removeEventListener('visibilitychange', handleResume);
-      window.removeEventListener('focus', handleResume);
-      window.removeEventListener('online', handleResume);
+      window.removeEventListener('online', handleOnline);
     };
   }, [financeUser, tzHours, applyResult]);
 
@@ -143,6 +176,7 @@ export function useFinanceExpenses(tzHours = 7): FinanceExpensesState {
   };
 
   const disconnect = async () => {
+    clearCachedFinanceSnapshot();
     await disconnectFinanceAccount();
     setExpenses(null);
     setRawDocCount(0);

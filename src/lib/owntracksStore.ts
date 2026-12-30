@@ -29,14 +29,79 @@ export interface OwnTracksConfig {
 }
 
 const VALID_CATEGORIES: PlaceCategory[] = ['home', 'work', 'food', 'worship', 'other'];
+const HASH_CACHE_PREFIX = 'jaga_ot_hash_v1_';
+const PLACES_CACHE_PREFIX = 'jaga_ot_places_v1_';
+const DAY_POINTS_CACHE_PREFIX = 'jaga_ot_pts_v1_';
+
+export function loadCachedTokenHash(uid: string): string | null {
+  try {
+    const val = localStorage.getItem(`${HASH_CACHE_PREFIX}${uid}`);
+    return val && /^[a-fA-F0-9]{64}$/.test(val) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedTokenHash(uid: string, tokenHash: string | null) {
+  try {
+    if (tokenHash && /^[a-fA-F0-9]{64}$/.test(tokenHash)) {
+      localStorage.setItem(`${HASH_CACHE_PREFIX}${uid}`, tokenHash);
+    } else {
+      localStorage.removeItem(`${HASH_CACHE_PREFIX}${uid}`);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function loadCachedSavedPlaces(uid: string): SavedPlace[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(`${PLACES_CACHE_PREFIX}${uid}`) || '[]');
+    return Array.isArray(raw) ? (raw as SavedPlace[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedSavedPlaces(uid: string, places: SavedPlace[]) {
+  try {
+    localStorage.setItem(`${PLACES_CACHE_PREFIX}${uid}`, JSON.stringify(places.slice(0, 100)));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadCachedDayPoints(uid: string, dateKey: string): LocationPoint[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(`${DAY_POINTS_CACHE_PREFIX}${uid}_${dateKey}`) || '[]');
+    return Array.isArray(raw) ? (raw as LocationPoint[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedDayPoints(uid: string, dateKey: string, points: LocationPoint[]) {
+  try {
+    localStorage.setItem(
+      `${DAY_POINTS_CACHE_PREFIX}${uid}_${dateKey}`,
+      JSON.stringify(points.slice(-200))
+    );
+  } catch {
+    // ignore
+  }
+}
 
 export async function loadOwnTracksConfig(uid: string): Promise<OwnTracksConfig | null> {
   const path = `users/${uid}/owntracks_config/default`;
   try {
     const snap = await getDoc(doc(db, 'users', uid, 'owntracks_config', 'default'));
-    if (!snap.exists()) return null;
+    if (!snap.exists()) {
+      saveCachedTokenHash(uid, null);
+      return null;
+    }
     const raw = snap.data() as Record<string, unknown>;
     if (typeof raw.tokenHash === 'string' && typeof raw.token === 'string') {
+      saveCachedTokenHash(uid, raw.tokenHash);
       return { tokenHash: raw.tokenHash, token: raw.token };
     }
     return null;
@@ -90,6 +155,7 @@ export async function createOrRotateOwnTracksConfig(
     });
   }
 
+  saveCachedTokenHash(uid, tokenHash);
   return { tokenHash, token };
 }
 

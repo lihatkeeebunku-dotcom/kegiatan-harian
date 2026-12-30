@@ -9,6 +9,7 @@ import {
 } from '../lib/storage';
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
 import { isFoodExpense } from '../lib/finance';
+import { MonthlyShiftChartCard } from './MonthlyShiftChartCard';
 
 const SHIFT_ORDER: Array<Exclude<ShiftCode, ''>> = ['P', 'S', 'M', 'L'];
 const SHIFT_BAR_COLORS: Record<Exclude<ShiftCode, ''>, string> = {
@@ -255,6 +256,14 @@ export function ProgressView({
           ))}
         </div>
       </section>
+
+      {/* Grafik Rekap Shift Pagi, Siang, Malam per Bulan */}
+      <MonthlyShiftChartCard
+        todayIso={todayIso}
+        shifts={shifts}
+        selectedMonth={statsMonth}
+        onSelectMonth={setStatsMonth}
+      />
 
       {/* Statistik Shift & Pengeluaran Bulanan */}
       <section className="rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-5">

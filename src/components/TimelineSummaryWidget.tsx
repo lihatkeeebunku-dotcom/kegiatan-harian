@@ -9,7 +9,12 @@ import {
   type SavedPlace,
 } from '../lib/owntracks';
 import {
+  loadCachedDayPoints,
+  loadCachedSavedPlaces,
+  loadCachedTokenHash,
   loadOwnTracksConfig,
+  saveCachedDayPoints,
+  saveCachedSavedPlaces,
   subscribeDayLocationPoints,
   subscribeSavedPlaces,
 } from '../lib/owntracksStore';
@@ -30,17 +35,41 @@ export function TimelineSummaryWidget({
   compact = false,
   onOpenTimeline,
 }: TimelineSummaryWidgetProps) {
-  const [tokenHash, setTokenHash] = useState<string | null>(null);
-  const [checkedConfig, setCheckedConfig] = useState(false);
-  const [points, setPoints] = useState<LocationPoint[]>([]);
-  const [places, setPlaces] = useState<SavedPlace[]>([]);
+  const [tokenHash, setTokenHash] = useState<string | null>(() =>
+    userId ? loadCachedTokenHash(userId) : null
+  );
+  const [checkedConfig, setCheckedConfig] = useState<boolean>(() =>
+    Boolean(userId && loadCachedTokenHash(userId))
+  );
+  const [points, setPoints] = useState<LocationPoint[]>(() =>
+    userId ? loadCachedDayPoints(userId, selectedDate) : []
+  );
+  const [places, setPlaces] = useState<SavedPlace[]>(() =>
+    userId ? loadCachedSavedPlaces(userId) : []
+  );
   const [resolvedAddr, setResolvedAddr] = useState<string | null>(null);
 
+  // Sync cached points immediately when user or date changes (0 ms)
   useEffect(() => {
     if (!userId) {
+      setTokenHash(null);
+      setPoints([]);
+      setPlaces([]);
       setCheckedConfig(true);
       return;
     }
+    const cachedHash = loadCachedTokenHash(userId);
+    if (cachedHash) {
+      setTokenHash((cur) => cur || cachedHash);
+      setCheckedConfig(true);
+    }
+    setPlaces((cur) => (cur.length > 0 ? cur : loadCachedSavedPlaces(userId)));
+    setPoints(loadCachedDayPoints(userId, selectedDate));
+  }, [userId, selectedDate]);
+
+  // Verify config in background (non-blocking when tokenHash is already cached)
+  useEffect(() => {
+    if (!userId) return;
     let cancelled = false;
     loadOwnTracksConfig(userId)
       .then((cfg) => {
@@ -57,14 +86,22 @@ export function TimelineSummaryWidget({
     };
   }, [userId]);
 
+  // Subscribe to saved places immediately in parallel (doesn't depend on tokenHash!)
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeSavedPlaces(userId, (nextPlaces) => {
+      setPlaces(nextPlaces);
+      saveCachedSavedPlaces(userId, nextPlaces);
+    });
+  }, [userId]);
+
+  // Subscribe to daily points immediately when tokenHash is available (from cache or config)
   useEffect(() => {
     if (!userId || !tokenHash) return;
-    const unsubPlaces = subscribeSavedPlaces(userId, setPlaces);
-    const unsubPoints = subscribeDayLocationPoints(userId, tokenHash, selectedDate, setPoints);
-    return () => {
-      unsubPlaces();
-      unsubPoints();
-    };
+    return subscribeDayLocationPoints(userId, tokenHash, selectedDate, (nextPoints) => {
+      setPoints(nextPoints);
+      saveCachedDayPoints(userId, selectedDate, nextPoints);
+    });
   }, [userId, tokenHash, selectedDate]);
 
   const summary = useMemo(() => buildDailyTimeline(points, places), [points, places]);

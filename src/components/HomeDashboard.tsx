@@ -244,6 +244,32 @@ function formatCountdown(leftMinutes: number): string {
   return `${h} jam ${m} menit lagi`;
 }
 
+function LiveClock({ tz }: { tz: number }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const local = new Date(nowMs + tz * 3600_000);
+  const hh = String(local.getUTCHours()).padStart(2, '0');
+  const mm = String(local.getUTCMinutes()).padStart(2, '0');
+  const ss = String(local.getUTCSeconds()).padStart(2, '0');
+  const tzLabel = tz === 8 ? 'WITA' : tz === 9 ? 'WIT' : 'WIB';
+
+  return (
+    <div
+      className="rounded-xl bg-white/18 px-2.5 py-1 text-right font-mono leading-none backdrop-blur-md ring-1 ring-white/25 tabular-nums"
+      aria-label={`Jam sekarang ${hh}:${mm} ${tzLabel}`}
+    >
+      <span className="text-sm font-extrabold">{hh}:{mm}</span>
+      <span className="ml-0.5 text-[10px] font-semibold opacity-75">:{ss}</span>
+      <span className="ml-1 text-[10px] font-bold opacity-80">{tzLabel}</span>
+    </div>
+  );
+}
+
 interface HomeDashboardProps {
   selectedDate: string;
   onChangeDate: (d: string) => void;
@@ -319,21 +345,6 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const [showWidgetEditor, setShowWidgetEditor] = useState(false);
   const [showHourlyWeather, setShowHourlyWeather] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const liveClock = useMemo(() => {
-    const local = new Date(nowMs + tz * 3600_000);
-    const hh = String(local.getUTCHours()).padStart(2, '0');
-    const mm = String(local.getUTCMinutes()).padStart(2, '0');
-    const ss = String(local.getUTCSeconds()).padStart(2, '0');
-    const tzLabel = tz === 8 ? 'WITA' : tz === 9 ? 'WIT' : 'WIB';
-    return { hhmm: `${hh}:${mm}`, ss, tzLabel };
-  }, [nowMs, tz]);
 
   const isViewingToday = selectedDate === todayIso;
   const { hour, minutesSinceMidnight } = getLocalClock(tz);
@@ -566,14 +577,7 @@ export function HomeDashboard({
             <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/22 backdrop-blur-md">
               <GreetingIcon className="h-5 w-5" />
             </span>
-            <div
-              className="rounded-xl bg-white/18 px-2.5 py-1 text-right font-mono leading-none backdrop-blur-md ring-1 ring-white/25 tabular-nums"
-              aria-label={`Jam sekarang ${liveClock.hhmm} ${liveClock.tzLabel}`}
-            >
-              <span className="text-sm font-extrabold">{liveClock.hhmm}</span>
-              <span className="ml-0.5 text-[10px] font-semibold opacity-75">:{liveClock.ss}</span>
-              <span className="ml-1 text-[10px] font-bold opacity-80">{liveClock.tzLabel}</span>
-            </div>
+            <LiveClock tz={tz} />
           </div>
         </div>
 
@@ -617,7 +621,9 @@ export function HomeDashboard({
           )
         )}
 
-        {patientCount.enabled && patientCount.loading && (!patientCount.data || patientCount.data.patientCount === null) && (
+        {patientCount.enabled &&
+          patientCount.loading &&
+          !patientCount.data && (
           <div
             className={`mt-2.5 flex items-center gap-2 rounded-2xl px-3 py-2 text-xs backdrop-blur-md ring-1 ${
               isLightShiftCard
@@ -627,6 +633,67 @@ export function HomeDashboard({
           >
             <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin opacity-80" />
             <span className="opacity-85">Memuat jumlah pasien...</span>
+          </div>
+        )}
+
+        {patientCount.enabled &&
+          !patientCount.loading &&
+          patientCount.error &&
+          !patientCount.data && (
+          <div
+            className={`mt-2.5 flex items-center justify-between gap-2 rounded-2xl px-3 py-2 backdrop-blur-md ring-1 ${
+              isLightShiftCard
+                ? 'bg-white/40 ring-white/55'
+                : 'bg-white/12 ring-white/20'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Activity className="h-4 w-4 shrink-0 opacity-75" />
+              <p className="truncate text-xs opacity-90">Gagal memuat jumlah pasien</p>
+            </div>
+            <button
+              type="button"
+              onClick={patientCount.reload}
+              aria-label="Coba muat ulang jumlah pasien"
+              title="Coba muat ulang"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/16 hover:bg-white/28"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {patientCount.enabled && patientCount.data?.notFound && (
+          <div
+            className={`mt-2.5 flex items-center justify-between gap-2 rounded-2xl px-3 py-2 backdrop-blur-md ring-1 ${
+              isLightShiftCard
+                ? 'bg-white/40 ring-white/55'
+                : 'bg-white/12 ring-white/20'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Activity className="h-4 w-4 shrink-0 opacity-75" />
+              <div className="min-w-0 leading-tight">
+                <p className="text-xs font-semibold opacity-95">
+                  Tab operan tanggal ini belum dibuat
+                </p>
+                {patientCount.data.latestSheetName && (
+                  <p className="truncate text-[10px] opacity-75">
+                    Terbaru di sheet: {patientCount.data.latestSheetName}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={patientCount.reload}
+              disabled={patientCount.loading}
+              aria-label="Segarkan status tab operan"
+              title="Cek ulang spreadsheet"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/16 hover:bg-white/28 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${patientCount.loading ? 'animate-spin' : ''}`} />
+            </button>
           </div>
         )}
 
