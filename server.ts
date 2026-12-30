@@ -43,11 +43,19 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/patient-count', async (req, res) => {
   try {
+    const force = req.query.force === '1';
     const result = await getPatientCountSummary({
       rawDate: String(req.query.date || ''),
       rawSheetId: typeof req.query.sheetId === 'string' ? req.query.sheetId : undefined,
-      force: req.query.force === '1',
+      rawGid: typeof req.query.gid === 'string' ? req.query.gid : undefined,
+      force,
     });
+    res.setHeader(
+      'Cache-Control',
+      !force && result.status === 200
+        ? 'public, s-maxage=60, stale-while-revalidate=300'
+        : 'no-store'
+    );
     res.status(result.status).json(result.body);
   } catch {
     res.status(502).json({ error: 'Spreadsheet belum dapat diakses.' });

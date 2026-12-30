@@ -32,6 +32,7 @@ export interface PatientCountResult {
   ok: true;
   date: string;
   sheetName: string;
+  gid?: string;
   patientCount: number | null;
   movedCount: number;
   deceasedCount: number;
@@ -51,8 +52,17 @@ interface GridCell {
   text: string;
 }
 
+const TABS_CACHE_TTL_MS = 2 * 60 * 60_000;
+const COUNT_CACHE_TTL_MS = 3 * 60_000;
+const UPSTREAM_TIMEOUT_MS = 12_000;
+
 const sheetTabsCache = new Map<string, { fetchedAt: number; tabs: SheetTab[] }>();
 const patientCountCache = new Map<string, { fetchedAt: number; payload: PatientCountResult }>();
+const inFlightTabs = new Map<string, Promise<SheetTab[]>>();
+const inFlightCounts = new Map<
+  string,
+  Promise<{ status: number; body: PatientCountResult | { error: string } }>
+>();
 
 function matchDateTab(tabs: SheetTab[], isoDate: string): SheetTab | null {
   const [yStr, mStr, dStr] = isoDate.split('-');
@@ -263,79 +273,52 @@ function parseSheetHtmlGrid(html: string): GridCell[][] {
 
 async function fetchSheetTabs(sheetId: string): Promise<SheetTab[]> {
   const cached = sheetTabsCache.get(sheetId);
-  if (cached && Date.now() - cached.fetchedAt < 10 * 60_000) {
+  if (cached && Date.now() - cached.fetchedAt < TABS_CACHE_TTL_MS) {
     return cached.tabs;
   }
-  const resp = await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/htmlview`, {
-    headers: { 'User-Agent': 'Mozilla/5.0' },
+  const existingPromise = inFlightTabs.get(sheetId);
+  if (existingPromise) return existingPromise;
+
+  const task = (async () => {
+    const resp = await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/htmlview`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP_${resp.status}`);
+    }
+    const html = await resp.text();
+    const tabs: SheetTab[] = [];
+    const re = /name:\s*"([^"]+)",\s*pageUrl:\s*"[^"]*",\s*gid:\s*"?(\d+)"?/g;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(html)) !== null) {
+      tabs.push({ name: match[1], gid: match[2] });
+    }
+    if (tabs.length === 0) {
+      throw new Error('NO_TABS_FOUND');
+    }
+    sheetTabsCache.set(sheetId, { fetchedAt: Date.now(), tabs });
+    return tabs;
+  })().finally(() => {
+    inFlightTabs.delete(sheetId);
   });
-  if (!resp.ok) {
-    throw new Error(`HTTP_${resp.status}`);
-  }
-  const html = await resp.text();
-  const tabs: SheetTab[] = [];
-  const re = /name:\s*"([^"]+)",\s*pageUrl:\s*"[^"]*",\s*gid:\s*"?(\d+)"?/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(html)) !== null) {
-    tabs.push({ name: match[1], gid: match[2] });
-  }
-  if (tabs.length === 0) {
-    throw new Error('NO_TABS_FOUND');
-  }
-  sheetTabsCache.set(sheetId, { fetchedAt: Date.now(), tabs });
-  return tabs;
+
+  inFlightTabs.set(sheetId, task);
+  return task;
 }
 
-export async function getPatientCountSummary(params: {
-  rawDate: string;
-  rawSheetId?: string;
-  force?: boolean;
-}): Promise<{ status: number; body: PatientCountResult | { error: string } }> {
-  const rawDate = params.rawDate.trim();
-  const rawSheetId = (
-    params.rawSheetId ||
-    process.env.HANDOVER_SHEET_ID ||
-    DEFAULT_HANDOVER_SHEET_ID
-  ).trim();
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
-    return { status: 400, body: { error: 'Format tanggal tidak valid.' } };
-  }
-  if (!/^[a-zA-Z0-9_-]{20,64}$/.test(rawSheetId)) {
-    return { status: 400, body: { error: 'ID spreadsheet tidak valid.' } };
-  }
-
-  const cacheKey = `${rawSheetId}:${rawDate}`;
-  const cached = patientCountCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < 5 * 60_000 && !params.force) {
-    return { status: 200, body: cached.payload };
-  }
-
-  const tabs = await fetchSheetTabs(rawSheetId);
-  const matchedTab = matchDateTab(tabs, rawDate);
-  if (!matchedTab) {
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        date: rawDate,
-        sheetName: '',
-        patientCount: null,
-        movedCount: 0,
-        deceasedCount: 0,
-        totalSlots: 0,
-        shiftFilled: { P: 0, S: 0, M: 0 },
-        updatedAt: new Date().toISOString(),
-        notFound: true,
-      },
-    };
-  }
-
-  const sheetUrl = `https://docs.google.com/spreadsheets/d/${rawSheetId}/htmlview/sheet?headers=false&gid=${encodeURIComponent(matchedTab.gid)}`;
-  const sheetResp = await fetch(sheetUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-  if (!sheetResp.ok) {
-    return { status: 502, body: { error: 'Gagal membaca data operan jaga.' } };
-  }
+async function fetchAndCountSheetByGid(
+  rawSheetId: string,
+  rawDate: string,
+  gid: string,
+  sheetName: string
+): Promise<PatientCountResult | null> {
+  const sheetUrl = `https://docs.google.com/spreadsheets/d/${rawSheetId}/htmlview/sheet?headers=false&gid=${encodeURIComponent(gid)}`;
+  const sheetResp = await fetch(sheetUrl, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!sheetResp.ok) return null;
 
   // Parse strictly in memory and discard ALL text cells — only integer counts leave this function
   const grid = parseSheetHtmlGrid(await sheetResp.text());
@@ -399,10 +382,11 @@ export async function getPatientCountSummary(params: {
     }
   }
 
-  const payload: PatientCountResult = {
+  return {
     ok: true,
     date: rawDate,
-    sheetName: matchedTab.name,
+    sheetName,
+    gid,
     patientCount,
     movedCount,
     deceasedCount,
@@ -410,6 +394,97 @@ export async function getPatientCountSummary(params: {
     shiftFilled,
     updatedAt: new Date().toISOString(),
   };
-  patientCountCache.set(cacheKey, { fetchedAt: Date.now(), payload });
-  return { status: 200, body: payload };
+}
+
+export async function getPatientCountSummary(params: {
+  rawDate: string;
+  rawSheetId?: string;
+  rawGid?: string;
+  force?: boolean;
+}): Promise<{ status: number; body: PatientCountResult | { error: string } }> {
+  const rawDate = params.rawDate.trim();
+  const rawSheetId = (
+    params.rawSheetId ||
+    process.env.HANDOVER_SHEET_ID ||
+    DEFAULT_HANDOVER_SHEET_ID
+  ).trim();
+  const hintGid = params.rawGid && /^\d{1,16}$/.test(params.rawGid.trim()) ? params.rawGid.trim() : '';
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    return { status: 400, body: { error: 'Format tanggal tidak valid.' } };
+  }
+  if (!/^[a-zA-Z0-9_-]{20,64}$/.test(rawSheetId)) {
+    return { status: 400, body: { error: 'ID spreadsheet tidak valid.' } };
+  }
+
+  const cacheKey = `${rawSheetId}:${rawDate}`;
+  const cached = patientCountCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < COUNT_CACHE_TTL_MS && !params.force) {
+    return { status: 200, body: cached.payload };
+  }
+
+  if (!params.force) {
+    const existingCount = inFlightCounts.get(cacheKey);
+    if (existingCount) return existingCount;
+  }
+
+  const task = (async (): Promise<{ status: number; body: PatientCountResult | { error: string } }> => {
+    // Fast-path: use remembered gid directly so we skip the slow full-workbook /htmlview download
+    const knownGid = hintGid || cached?.payload.gid || '';
+    if (knownGid) {
+      try {
+        const fast = await fetchAndCountSheetByGid(
+          rawSheetId,
+          rawDate,
+          knownGid,
+          cached?.payload.sheetName || ''
+        );
+        if (fast && fast.totalSlots > 0) {
+          patientCountCache.set(cacheKey, { fetchedAt: Date.now(), payload: fast });
+          return { status: 200, body: fast };
+        }
+      } catch {
+        // Fall back to full tab discovery below
+      }
+    }
+
+    const tabs = await fetchSheetTabs(rawSheetId);
+    const matchedTab = matchDateTab(tabs, rawDate);
+    if (!matchedTab) {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          date: rawDate,
+          sheetName: '',
+          patientCount: null,
+          movedCount: 0,
+          deceasedCount: 0,
+          totalSlots: 0,
+          shiftFilled: { P: 0, S: 0, M: 0 },
+          updatedAt: new Date().toISOString(),
+          notFound: true,
+        },
+      };
+    }
+
+    const payload = await fetchAndCountSheetByGid(
+      rawSheetId,
+      rawDate,
+      matchedTab.gid,
+      matchedTab.name
+    );
+    if (!payload) {
+      return { status: 502, body: { error: 'Gagal membaca data operan jaga.' } };
+    }
+    patientCountCache.set(cacheKey, { fetchedAt: Date.now(), payload });
+    return { status: 200, body: payload };
+  })().finally(() => {
+    inFlightCounts.delete(cacheKey);
+  });
+
+  if (!params.force) {
+    inFlightCounts.set(cacheKey, task);
+  }
+  return task;
 }

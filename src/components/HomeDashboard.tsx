@@ -617,6 +617,19 @@ export function HomeDashboard({
           )
         )}
 
+        {patientCount.enabled && patientCount.loading && (!patientCount.data || patientCount.data.patientCount === null) && (
+          <div
+            className={`mt-2.5 flex items-center gap-2 rounded-2xl px-3 py-2 text-xs backdrop-blur-md ring-1 ${
+              isLightShiftCard
+                ? 'bg-white/40 ring-white/55'
+                : 'bg-white/12 ring-white/20'
+            }`}
+          >
+            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin opacity-80" />
+            <span className="opacity-85">Memuat jumlah pasien...</span>
+          </div>
+        )}
+
         {patientCount.enabled && patientCount.data && patientCount.data.patientCount !== null && (
           <div
             className={`mt-2.5 flex items-center justify-between gap-2 rounded-2xl px-3 py-2 backdrop-blur-md ring-1 ${

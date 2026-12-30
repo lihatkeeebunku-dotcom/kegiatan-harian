@@ -28,12 +28,19 @@ export default async function handler(req: QueryReq, res: ApiRes) {
   }
 
   try {
+    const force = readQueryParam(req, 'force') === '1';
     const result = await getPatientCountSummary({
       rawDate: readQueryParam(req, 'date'),
       rawSheetId: readQueryParam(req, 'sheetId') || undefined,
-      force: readQueryParam(req, 'force') === '1',
+      rawGid: readQueryParam(req, 'gid') || undefined,
+      force,
     });
-    res.setHeader?.('Cache-Control', 'no-store');
+    res.setHeader?.(
+      'Cache-Control',
+      !force && result.status === 200
+        ? 'public, s-maxage=60, stale-while-revalidate=300'
+        : 'no-store'
+    );
     res.status(result.status).json(result.body);
   } catch {
     res.status(502).json({ error: 'Spreadsheet belum dapat diakses.' });

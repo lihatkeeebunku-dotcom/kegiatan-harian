@@ -8,6 +8,7 @@ const COUNT_CACHE_TTL = 5 * 60 * 1000;
 export interface PatientCountData {
   date: string;
   sheetName: string;
+  gid?: string;
   patientCount: number | null;
   movedCount: number;
   deceasedCount: number;
@@ -60,29 +61,38 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
     }
 
     const cacheKey = `${COUNT_CACHE_PREFIX}${activeSheetId}_${dateIso}`;
-    if (reloadTick === 0) {
-      try {
-        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null') as {
-          savedAt: number;
-          data: PatientCountData;
-        } | null;
-        if (cached && Date.now() - cached.savedAt < COUNT_CACHE_TTL) {
-          setData(cached.data);
-          setLoading(false);
-          return;
+    let knownGid = '';
+    let cacheFresh = false;
+    try {
+      const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null') as {
+        savedAt: number;
+        data: PatientCountData;
+      } | null;
+      if (cached?.data) {
+        // Stale-while-revalidate: always show last known count immediately (0 ms)
+        setData(cached.data);
+        if (cached.data.gid && /^\d{1,16}$/.test(cached.data.gid)) {
+          knownGid = cached.data.gid;
         }
-      } catch {
-        // Ignore cache error
+        cacheFresh = Date.now() - cached.savedAt < COUNT_CACHE_TTL;
       }
+    } catch {
+      // Ignore cache error
+    }
+
+    if (reloadTick === 0 && cacheFresh) {
+      setLoading(false);
+      return;
     }
 
     let active = true;
     const controller = new AbortController();
     setLoading(true);
     const force = reloadTick > 0 ? '&force=1' : '';
+    const gidParam = knownGid ? `&gid=${encodeURIComponent(knownGid)}` : '';
 
     fetch(
-      `/api/patient-count?date=${encodeURIComponent(dateIso)}&sheetId=${encodeURIComponent(activeSheetId)}${force}`,
+      `/api/patient-count?date=${encodeURIComponent(dateIso)}&sheetId=${encodeURIComponent(activeSheetId)}${gidParam}${force}`,
       { signal: controller.signal }
     )
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Fetch failed'))))
@@ -91,6 +101,7 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
         const clean: PatientCountData = {
           date: json.date,
           sheetName: json.sheetName,
+          gid: typeof json.gid === 'string' && /^\d{1,16}$/.test(json.gid) ? json.gid : knownGid || undefined,
           patientCount: typeof json.patientCount === 'number' ? json.patientCount : null,
           movedCount: Number(json.movedCount) || 0,
           deceasedCount: Number(json.deceasedCount) || 0,
