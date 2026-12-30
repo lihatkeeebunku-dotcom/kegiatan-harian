@@ -37,6 +37,7 @@ import {
   type LocationPoint,
   type PlaceCategory,
   type SavedPlace,
+  type TimelineDensityMode,
   type TimelineStay,
 } from '../lib/owntracks';
 import {
@@ -103,6 +104,13 @@ export function TimelineView({
 }: TimelineViewProps) {
   const [subTab, setSubTab] = useState<'harian' | 'rekap'>('harian');
   const [recapRange, setRecapRange] = useState<'7d' | 'month'>('7d');
+  const [densityMode, setDensityMode] = useState<TimelineDensityMode>(() => {
+    try {
+      return localStorage.getItem('jaga_timeline_density_v1') === 'detailed' ? 'detailed' : 'compact';
+    } catch {
+      return 'compact';
+    }
+  });
 
   const [selectedDate, setSelectedDate] = useState(todayIso);
   const [config, setConfig] = useState<OwnTracksConfig | null>(null);
@@ -217,7 +225,21 @@ export function TimelineView({
     };
   }, [subTab, userId, config?.tokenHash, onToast]);
 
-  const timeline = useMemo(() => buildDailyTimeline(points, places), [points, places]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('jaga_timeline_density_v1', densityMode);
+    } catch {
+      // ignore storage errors
+    }
+    setActiveStayId(null);
+    setConfirmDeleteStayId(null);
+    setNamingStay(null);
+  }, [densityMode]);
+
+  const timeline = useMemo(
+    () => buildDailyTimeline(points, places, { mode: densityMode }),
+    [points, places, densityMode]
+  );
 
   // Auto-resolve OpenStreetMap street/village names for unnamed stays
   useEffect(() => {
@@ -903,7 +925,7 @@ export function TimelineView({
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[var(--muted)] tabular-nums">
                       <span>
                         {timeline.pointCount > 0
-                          ? `${timeline.pointCount} titik${
+                          ? `${timeline.placesVisited} tempat dari ${timeline.pointCount} titik GPS${
                               lastPointTimeStr ? ` · terakhir ${lastPointTimeStr} ${tzLabel}` : ''
                             }${lowAccCount > 0 ? ` · ${lowAccCount} sinyal lemah` : ''}`
                           : 'Belum ada titik lokasi di tanggal ini'}
@@ -917,7 +939,35 @@ export function TimelineView({
 
                 <div className="lg:col-span-5">
                   <div className="glass-card rounded-3xl p-4 sm:p-5">
-                    <h2 className="text-sm font-extrabold text-[var(--ink)]">Urutan Perjalanan</h2>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-extrabold text-[var(--ink)]">Urutan Perjalanan</h2>
+                      {points.length > 0 && (
+                        <div className="flex items-center gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--surface-soft)] p-0.5 text-[11px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() => setDensityMode('compact')}
+                            className={`rounded-lg px-2.5 py-1 transition-colors ${
+                              densityMode === 'compact'
+                                ? 'bg-[var(--surface-solid)] text-[var(--ink)] shadow-sm'
+                                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            Ringkas
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDensityMode('detailed')}
+                            className={`rounded-lg px-2.5 py-1 transition-colors ${
+                              densityMode === 'detailed'
+                                ? 'bg-[var(--surface-solid)] text-[var(--ink)] shadow-sm'
+                                : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            Lengkap
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
                     {timeline.segments.length === 0 ? (
                       <div className="py-10 text-center">

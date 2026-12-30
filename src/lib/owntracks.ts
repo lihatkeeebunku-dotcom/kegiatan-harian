@@ -125,9 +125,16 @@ function defaultStopLabel(lat: number, lng: number, idx: number): string {
   return `Titik #${idx} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 }
 
+export type TimelineDensityMode = 'compact' | 'detailed';
+
+export interface BuildTimelineOptions {
+  mode?: TimelineDensityMode;
+}
+
 export function buildDailyTimeline(
   rawPoints: LocationPoint[],
-  places: SavedPlace[]
+  places: SavedPlace[],
+  options?: BuildTimelineOptions
 ): DailyTimelineSummary {
   if (rawPoints.length === 0) {
     return {
@@ -143,9 +150,23 @@ export function buildDailyTimeline(
     };
   }
 
+  const mode: TimelineDensityMode = options?.mode || 'compact';
+  const isCompact = mode === 'compact';
+
   const sorted = [...rawPoints].sort((a, b) => a.tst - b.tst);
-  const filteredAccurate = sorted.filter((p) => p.acc === undefined || p.acc <= 500);
-  const points = filteredAccurate.length > 0 ? filteredAccurate : sorted;
+
+  // Progressive accuracy filtering: in compact mode, prefer accurate fixes (<= 150m)
+  // so coarse cell-tower jumps don't spawn phantom stops.
+  let points: LocationPoint[] = sorted;
+  if (isCompact) {
+    const strict = sorted.filter((p) => p.acc === undefined || p.acc <= 150);
+    const medium = strict.length > 0 ? strict : sorted.filter((p) => p.acc === undefined || p.acc <= 300);
+    const loose = medium.length > 0 ? medium : sorted.filter((p) => p.acc === undefined || p.acc <= 500);
+    points = loose.length > 0 ? loose : sorted;
+  } else {
+    const filteredAccurate = sorted.filter((p) => p.acc === undefined || p.acc <= 500);
+    points = filteredAccurate.length > 0 ? filteredAccurate : sorted;
+  }
 
   const routeCoords: Array<[number, number]> = points.map((p) => [p.lat, p.lng]);
   const hasHomePlace = places.some((p) => p.category === 'home');
@@ -158,7 +179,8 @@ export function buildDailyTimeline(
     place?: SavedPlace;
   }
 
-  const STAY_RADIUS_M = 135;
+  const STAY_RADIUS_M = isCompact ? 200 : 135;
+  const MIN_STAY_SEC = 5 * 60;
   const MAX_GAP_SEC = 4 * 3600; // split cluster only if huge jump; same place still merges if continuous
   const clusters: RawCluster[] = [];
 
@@ -179,7 +201,10 @@ export function buildDailyTimeline(
     const gapSec = pt.tst - lastPt.tst;
     const dist = distanceMeters(prev.centerLat, prev.centerLng, pt.lat, pt.lng);
     const samePlace = Boolean(ptPlace && prev.place && ptPlace.id === prev.place.id);
-    const maxRadius = prev.place ? Math.max(STAY_RADIUS_M, prev.place.radiusMeters) : STAY_RADIUS_M;
+    const baseRadius = prev.place ? Math.max(STAY_RADIUS_M, prev.place.radiusMeters) : STAY_RADIUS_M;
+    // Allow indoor/WiFi inaccuracy cushion in compact mode so drift doesn't split one stay
+    const accCushion = isCompact && typeof pt.acc === 'number' && pt.acc > 40 ? Math.min(80, pt.acc * 0.5) : 0;
+    const maxRadius = baseRadius + accCushion;
 
     if ((samePlace || dist <= maxRadius) && gapSec <= MAX_GAP_SEC) {
       const n = prev.points.length;
@@ -197,10 +222,20 @@ export function buildDailyTimeline(
     }
   }
 
-  // Keep meaningful stops: saved places, single/sparse points, or clusters >= 2 min.
-  // Single transient points that lie between two distant points within < 2 min still act as route waypoints.
+  // Keep meaningful stops and absorb moving/pass-through pings & brief GPS bounce spikes
+  // into the route path between real stays.
   const stayClusters: RawCluster[] = [];
   const transientPointsMap = new Map<number, LocationPoint[]>();
+
+  const areClustersSameSpot = (a: RawCluster, b: RawCluster): boolean => {
+    if (a.place && b.place && a.place.id === b.place.id) return true;
+    const rad = Math.max(
+      STAY_RADIUS_M,
+      a.place?.radiusMeters || 0,
+      b.place?.radiusMeters || 0
+    );
+    return distanceMeters(a.centerLat, a.centerLng, b.centerLat, b.centerLng) <= rad;
+  };
 
   for (let i = 0; i < clusters.length; i++) {
     const c = clusters[i];
@@ -209,16 +244,61 @@ export function buildDailyTimeline(
     const durSec = last.tst - first.tst;
     const isEndpoint = i === 0 || i === clusters.length - 1;
     const isNamed = Boolean(c.place);
+    const hasManual = c.points.some((p) => p.source === 'manual');
     const prevCluster = stayClusters[stayClusters.length - 1];
-    const isMovingPing =
-      !isEndpoint &&
-      !isNamed &&
-      c.points.length === 1 &&
-      durSec === 0 &&
-      (first.vel ?? 0) > 6 &&
-      clusters.length > 2;
+    const nextCluster = i < clusters.length - 1 ? clusters[i + 1] : undefined;
 
-    if (isMovingPing && prevCluster) {
+    let isPassThrough = false;
+
+    if (!isEndpoint && !isNamed && !hasManual && prevCluster && clusters.length > 2) {
+      if (!isCompact) {
+        isPassThrough = c.points.length === 1 && durSec === 0 && (first.vel ?? 0) > 6;
+      } else if (durSec < MIN_STAY_SEC) {
+        const vels = c.points
+          .map((p) => p.vel)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const avgVel = vels.length > 0 ? vels.reduce((s, v) => s + v, 0) / vels.length : 0;
+
+        const prevLast = prevCluster.points[prevCluster.points.length - 1];
+        const gapFromPrev = Math.max(0, first.tst - prevLast.tst);
+        const distFromPrev = distanceMeters(
+          prevCluster.centerLat,
+          prevCluster.centerLng,
+          c.centerLat,
+          c.centerLng
+        );
+        const speedFromPrevKmh =
+          gapFromPrev > 0 ? distFromPrev / 1000 / (gapFromPrev / 3600) : 0;
+
+        const gapToNext = nextCluster ? Math.max(0, nextCluster.points[0].tst - last.tst) : Infinity;
+        const distToNext = nextCluster
+          ? distanceMeters(c.centerLat, c.centerLng, nextCluster.centerLat, nextCluster.centerLng)
+          : 0;
+        const speedToNextKmh =
+          nextCluster && gapToNext > 0 ? distToNext / 1000 / (gapToNext / 3600) : 0;
+
+        const isGpsBounce =
+          Boolean(nextCluster) &&
+          areClustersSameSpot(prevCluster, nextCluster!) &&
+          gapFromPrev <= 10 * 60 &&
+          gapToNext <= 10 * 60;
+
+        const isMovingFast = avgVel > 4;
+        const isDriveByPing =
+          Boolean(nextCluster) &&
+          gapToNext <= 15 * 60 &&
+          (speedToNextKmh >= 5 || speedFromPrevKmh >= 5);
+        const isQuickSinglePing =
+          Boolean(nextCluster) &&
+          c.points.length === 1 &&
+          durSec === 0 &&
+          gapToNext <= 10 * 60;
+
+        isPassThrough = isGpsBounce || isMovingFast || isDriveByPing || isQuickSinglePing;
+      }
+    }
+
+    if (isPassThrough && prevCluster) {
       const bucket = transientPointsMap.get(stayClusters.length - 1) || [];
       bucket.push(...c.points);
       transientPointsMap.set(stayClusters.length - 1, bucket);
@@ -227,14 +307,54 @@ export function buildDailyTimeline(
     }
   }
 
+  // Merge pass (compact mode): if absorbing jitter left two consecutive stays at the same spot
+  // with no meaningful detour in between (all transient points within 500m), merge them.
+  let finalStayClusters: RawCluster[] = stayClusters;
+  const finalTransientMap = new Map<number, LocationPoint[]>();
+
+  if (isCompact && stayClusters.length > 1) {
+    finalStayClusters = [stayClusters[0]];
+    for (let i = 1; i < stayClusters.length; i++) {
+      const prevIdx = finalStayClusters.length - 1;
+      const prev = finalStayClusters[prevIdx];
+      const curr = stayClusters[i];
+      const transit = transientPointsMap.get(i - 1) || [];
+
+      const maxTransitDist = transit.reduce(
+        (m, p) => Math.max(m, distanceMeters(prev.centerLat, prev.centerLng, p.lat, p.lng)),
+        0
+      );
+
+      if (areClustersSameSpot(prev, curr) && maxTransitDist <= 500) {
+        const totalN = prev.points.length + curr.points.length;
+        prev.centerLat =
+          (prev.centerLat * prev.points.length + curr.centerLat * curr.points.length) / totalN;
+        prev.centerLng =
+          (prev.centerLng * prev.points.length + curr.centerLng * curr.points.length) / totalN;
+        prev.points = [...prev.points, ...curr.points, ...transit].sort((a, b) => a.tst - b.tst);
+        if (!prev.place && curr.place) prev.place = curr.place;
+      } else {
+        if (transit.length > 0) {
+          finalTransientMap.set(prevIdx, transit);
+        }
+        finalStayClusters.push(curr);
+      }
+    }
+  } else {
+    transientPointsMap.forEach((v, k) => finalTransientMap.set(k, v));
+  }
+
+  const staysToBuild = finalStayClusters;
+  const movesTransientMap = finalTransientMap;
+
   // Build final segments (stay -> move -> stay ...)
   const segments: TimelineSegment[] = [];
   const stays: TimelineStay[] = [];
   let totalDistanceM = 0;
   let minutesAwayFromHome = 0;
 
-  for (let i = 0; i < stayClusters.length; i++) {
-    const c = stayClusters[i];
+  for (let i = 0; i < staysToBuild.length; i++) {
+    const c = staysToBuild[i];
     const first = c.points[0];
     const last = c.points[c.points.length - 1];
     const matched = c.place || matchSavedPlace(c.centerLat, c.centerLng, places);
@@ -265,10 +385,10 @@ export function buildDailyTimeline(
     stays.push(stay);
     segments.push(stay);
 
-    if (i < stayClusters.length - 1) {
-      const next = stayClusters[i + 1];
+    if (i < staysToBuild.length - 1) {
+      const next = staysToBuild[i + 1];
       const nextFirst = next.points[0];
-      const mid = transientPointsMap.get(i) || [];
+      const mid = movesTransientMap.get(i) || [];
       const pathPts: Array<[number, number]> = [
         [c.centerLat, c.centerLng],
         ...mid.map((p): [number, number] => [p.lat, p.lng]),
@@ -311,7 +431,16 @@ export function buildDailyTimeline(
   for (let i = 0; i < points.length - 1; i++) {
     rawDistM += distanceMeters(points[i].lat, points[i].lng, points[i + 1].lat, points[i + 1].lng);
   }
-  const bestDistM = Math.max(totalDistanceM, rawDistM * 0.98);
+  const bestDistM = isCompact
+    ? staysToBuild.length <= 1
+      ? 0
+      : totalDistanceM
+    : Math.max(totalDistanceM, rawDistM * 0.98);
+  const cleanRouteCoords: Array<[number, number]> = isCompact
+    ? segments
+        .filter((s): s is TimelineMove => s.kind === 'move')
+        .flatMap((m, idx) => (idx === 0 ? m.path : m.path.slice(1)))
+    : routeCoords;
   const trackedMinutes =
     points.length >= 2
       ? Math.max(0, Math.round((points[points.length - 1].tst - points[0].tst) / 60))
@@ -320,7 +449,7 @@ export function buildDailyTimeline(
   return {
     segments,
     stays,
-    routeCoords,
+    routeCoords: cleanRouteCoords.length >= 2 ? cleanRouteCoords : routeCoords,
     totalDistanceKm: Math.round((bestDistM / 1000) * 10) / 10,
     placesVisited: stays.length,
     minutesAwayFromHome,
