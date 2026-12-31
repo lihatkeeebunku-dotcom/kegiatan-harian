@@ -295,21 +295,35 @@ export function TimelineView({
     };
   }, [timeline.segments]);
 
+  const getPlausibleRoadRoute = useCallback(
+    (m: { id: string; distanceKm: number; durationMinutes: number }): CachedRoadRoute | null => {
+      const road = roadRoutes[m.id];
+      if (!road || road.distanceKm <= 0) return null;
+      const straightKm = Math.max(0.05, m.distanceKm);
+      const impliedRoadKmh = road.distanceKm / (Math.max(1, m.durationMinutes) / 60);
+      // Reject wildly detoured rural OSRM loops over short GPS hops (e.g. 2.4 km in 1 min)
+      if (m.durationMinutes <= 5 && road.distanceKm > Math.max(1.2, straightKm * 4)) return null;
+      if (impliedRoadKmh > 120) return null;
+      return road;
+    },
+    [roadRoutes]
+  );
+
   const roadCoordsList = useMemo(() => {
     const moves = timeline.segments.filter((s) => s.kind === 'move');
     if (moves.length === 0) return undefined;
-    return moves.map((m) => roadRoutes[m.id]?.coords || m.path);
-  }, [timeline.segments, roadRoutes]);
+    return moves.map((m) => getPlausibleRoadRoute(m)?.coords || m.path);
+  }, [timeline.segments, getPlausibleRoadRoute]);
 
-  // Prefer road-snapped total distance when OSRM routes have resolved
+  // Prefer road-snapped total distance when OSRM routes have resolved sensibly
   const effectiveTotalDistanceKm = useMemo(() => {
     const moves = timeline.segments.filter((s) => s.kind === 'move');
     if (moves.length === 0) return timeline.totalDistanceKm;
     let sum = 0;
     let hasRoad = false;
     for (const m of moves) {
-      const road = roadRoutes[m.id];
-      if (road && road.distanceKm > 0) {
+      const road = getPlausibleRoadRoute(m);
+      if (road) {
         sum += road.distanceKm;
         hasRoad = true;
       } else {
@@ -317,7 +331,7 @@ export function TimelineView({
       }
     }
     return hasRoad ? Math.round(sum * 10) / 10 : timeline.totalDistanceKm;
-  }, [timeline.segments, timeline.totalDistanceKm, roadRoutes]);
+  }, [timeline.segments, timeline.totalDistanceKm, getPlausibleRoadRoute]);
 
   // Shift + Daily Expense Insight
   const dayShiftCode = shifts[selectedDate] || '';
@@ -349,11 +363,13 @@ export function TimelineView({
       if (lastHome && firstNonHome && lastHome.startTst > firstNonHome.startTst) {
         returnTime = formatTimeFromTst(lastHome.startTst, tzHours);
       }
-    } else if (timeline.stays.length >= 1) {
+    } else if (
+      timeline.stays.length >= 2 &&
+      effectiveTotalDistanceKm >= 0.4 &&
+      timeline.trackedMinutes >= 5
+    ) {
       departTime = formatTimeFromTst(timeline.stays[0].startTst, tzHours);
-      if (timeline.stays.length > 1) {
-        returnTime = formatTimeFromTst(timeline.stays[timeline.stays.length - 1].endTst, tzHours);
-      }
+      returnTime = formatTimeFromTst(timeline.stays[timeline.stays.length - 1].endTst, tzHours);
     }
 
     if (homeStays.length > 0 && workStays.length > 0) {
@@ -379,7 +395,7 @@ export function TimelineView({
       workArrived: workStays[0] ? formatTimeFromTst(workStays[0].startTst, tzHours) : null,
       costPerKm,
     };
-  }, [timeline.stays, tzHours, dayExpenseTotal, effectiveTotalDistanceKm]);
+  }, [timeline.stays, timeline.trackedMinutes, tzHours, dayExpenseTotal, effectiveTotalDistanceKm]);
 
   // Weekly / Monthly recap calculation
   const recapDateKeys = useMemo(() => {
@@ -1002,8 +1018,8 @@ export function TimelineView({
                         {timeline.segments.map((seg) => {
                           if (seg.kind === 'move') {
                             const ModeIcon = seg.mode === 'walk' ? Footprints : Car;
-                            const road = roadRoutes[seg.id];
-                            const distKm = road && road.distanceKm > 0 ? road.distanceKm : seg.distanceKm;
+                            const road = getPlausibleRoadRoute(seg);
+                            const distKm = road ? road.distanceKm : seg.distanceKm;
                             return (
                               <li key={seg.id} className="flex items-center gap-3 py-1 pl-4">
                                 <div className="flex h-8 w-px bg-[var(--line)]" aria-hidden="true" />

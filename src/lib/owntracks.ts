@@ -344,6 +344,80 @@ export function buildDailyTimeline(
     transientPointsMap.forEach((v, k) => finalTransientMap.set(k, v));
   }
 
+  // Endpoint drift & teleport cleanup (compact mode):
+  // A lone/brief unnamed ping right after (or before) a stay within 500m—or jumping at
+  // impossible speed (> 95 km/h)—is almost always GPS/cell-tower drift rather than a trip.
+  if (isCompact && finalStayClusters.length >= 2) {
+    const isDriftAnchor = (
+      candidate: RawCluster,
+      anchor: RawCluster,
+      gapSec: number,
+      transit: LocationPoint[]
+    ): boolean => {
+      if (candidate.place || candidate.points.some((p) => p.source === 'manual')) return false;
+      if (transit.length > 0) return false;
+      const cFirst = candidate.points[0];
+      const cLast = candidate.points[candidate.points.length - 1];
+      const cDurSec = Math.max(0, cLast.tst - cFirst.tst);
+      if (cDurSec >= 2 * 60 || candidate.points.length > 2) return false;
+      if (gapSec > 15 * 60) return false;
+      const distM = distanceMeters(
+        anchor.centerLat,
+        anchor.centerLng,
+        candidate.centerLat,
+        candidate.centerLng
+      );
+      const impliedKmh = gapSec > 0 ? distM / 1000 / (gapSec / 3600) : Infinity;
+      const isCloseDrift = distM <= 500 && (candidate.points.length === 1 || gapSec <= 10 * 60);
+      const isTeleport = distM >= 350 && impliedKmh > 95;
+      return isCloseDrift || isTeleport;
+    };
+
+    // Check trailing drift (e.g. phone wakes up and drifts 300m at 05:10 then stays quiet)
+    while (finalStayClusters.length >= 2) {
+      const lastIdx = finalStayClusters.length - 1;
+      const lastC = finalStayClusters[lastIdx];
+      const prevC = finalStayClusters[lastIdx - 1];
+      const gapSec = Math.max(
+        0,
+        lastC.points[0].tst - prevC.points[prevC.points.length - 1].tst
+      );
+      const transit = finalTransientMap.get(lastIdx - 1) || [];
+      if (isDriftAnchor(lastC, prevC, gapSec, transit)) {
+        // Keep anchor center coordinate intact so drift doesn't pull the pin off the real place
+        prevC.points = [...prevC.points, ...lastC.points].sort((a, b) => a.tst - b.tst);
+        finalTransientMap.delete(lastIdx - 1);
+        finalStayClusters.pop();
+      } else {
+        break;
+      }
+    }
+
+    // Check leading cold-start drift
+    while (finalStayClusters.length >= 2) {
+      const firstC = finalStayClusters[0];
+      const nextC = finalStayClusters[1];
+      const gapSec = Math.max(
+        0,
+        nextC.points[0].tst - firstC.points[firstC.points.length - 1].tst
+      );
+      const transit = finalTransientMap.get(0) || [];
+      if (isDriftAnchor(firstC, nextC, gapSec, transit)) {
+        nextC.points = [...firstC.points, ...nextC.points].sort((a, b) => a.tst - b.tst);
+        finalStayClusters.shift();
+        // Re-index transient map keys down by 1
+        const shifted = new Map<number, LocationPoint[]>();
+        finalTransientMap.forEach((v, k) => {
+          if (k > 0) shifted.set(k - 1, v);
+        });
+        finalTransientMap.clear();
+        shifted.forEach((v, k) => finalTransientMap.set(k, v));
+      } else {
+        break;
+      }
+    }
+  }
+
   const staysToBuild = finalStayClusters;
   const movesTransientMap = finalTransientMap;
 

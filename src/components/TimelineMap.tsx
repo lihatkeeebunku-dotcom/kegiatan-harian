@@ -180,7 +180,10 @@ export function TimelineMap({
           : `Pukul ${startStr}`;
       popupEl.appendChild(timeEl);
 
-      const marker = L.marker([stay.lat, stay.lng], { icon })
+      const marker = L.marker([stay.lat, stay.lng], {
+        icon,
+        zIndexOffset: isSelected ? 1000 : stay.index,
+      })
         .bindPopup(popupEl)
         .on('click', () => {
           onSelectRef.current(stay.id);
@@ -193,9 +196,9 @@ export function TimelineMap({
     // Fit bounds when route/stays change
     const allBoundsPts = linesToDraw.flat();
     if (allBoundsPts.length >= 2) {
-      map.fitBounds(L.latLngBounds(allBoundsPts), { padding: [36, 36], maxZoom: 16 });
+      map.fitBounds(L.latLngBounds(allBoundsPts), { padding: [44, 44], maxZoom: 16 });
     } else if (routeCoords.length >= 2) {
-      map.fitBounds(L.latLngBounds(routeCoords), { padding: [36, 36], maxZoom: 16 });
+      map.fitBounds(L.latLngBounds(routeCoords), { padding: [44, 44], maxZoom: 16 });
     } else if (stays.length === 1) {
       map.setView([stays[0].lat, stays[0].lng], 15, { animate: false });
     } else {
