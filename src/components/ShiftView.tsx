@@ -154,6 +154,8 @@ export function ShiftView({
     month: number;
     year: number;
   } | null>(null);
+  const [scanMode, setScanMode] = useState<'precision' | 'fast'>('precision');
+  const [scanNotice, setScanNotice] = useState('');
 
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstDayOffset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
@@ -291,6 +293,7 @@ export function ShiftView({
     setPreviewRaw([]);
     setPreviewTargetYM(null);
     setDetectedMonthYear(null);
+    setScanNotice('');
     setScanMsg('');
   };
 
@@ -460,7 +463,12 @@ export function ShiftView({
       return;
     }
     setScanning(true);
-    setScanMsg('Membaca tabel jadwal dengan AI (2 bagian paralel)… jangan tutup halaman ini.');
+    setScanMsg(
+      scanMode === 'precision'
+        ? 'Membaca tabel jadwal dengan AI mode Presisi… butuh ±15–30 detik, jangan tutup halaman ini.'
+        : 'Membaca tabel jadwal dengan AI mode Cepat… jangan tutup halaman ini.'
+    );
+    setScanNotice('');
     setScannedPeople([]);
     setPickedIndex('');
     setPendingApply([]);
@@ -473,61 +481,30 @@ export function ShiftView({
 
     try {
       const { base64, mimeType } = await fileToJpegBase64(selectedFile);
-      const basePayload = {
+      const res = await scanShiftPhoto({
         imageBase64: base64,
         mimeType,
         month: viewMonth + 1,
         year: viewYear,
         daysInMonth,
-      };
-      const [topRes, botRes] = await Promise.allSettled([
-        scanShiftPhoto({ ...basePayload, rowStart: 1, rowEnd: 12 }),
-        scanShiftPhoto({ ...basePayload, rowStart: 13, rowEnd: 99 }),
-      ]);
-
-      const fulfilled = [topRes, botRes]
-        .filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof scanShiftPhoto>>> => r.status === 'fulfilled')
-        .map((r) => r.value);
-
-      if (fulfilled.length === 0) {
-        const firstErr =
-          topRes.status === 'rejected'
-            ? topRes.reason
-            : botRes.status === 'rejected'
-              ? botRes.reason
-              : null;
-        throw firstErr instanceof Error ? firstErr : new Error('Gagal memindai foto jadwal.');
-      }
-
-      const partialWarn =
-        fulfilled.length === 1
-          ? ' Sebagian baris gagal terbaca, periksa apakah ada nama yang kurang.'
-          : '';
-
-      const mergedByKey = new Map<string, ScanShiftPerson>();
-      const countFilled = (k: string) => (k.match(/[PSML]/gi) || []).length;
-      for (const part of fulfilled) {
-        for (const row of part.orang || []) {
-          if (!row?.nama || !/[PSML]/i.test(row.kode || '')) continue;
-          const key = normalizeNameForMatch(row.nama) || row.nama.toLowerCase();
-          const prev = mergedByKey.get(key);
-          if (!prev || countFilled(row.kode) > countFilled(prev.kode)) {
-            mergedByKey.set(key, row);
-          }
-        }
-      }
-
-      const valid = Array.from(mergedByKey.values()).sort((a, b) => {
-        if (a.no && b.no) return a.no - b.no;
-        return 0;
+        mode: scanMode,
       });
 
-      const detMonth = fulfilled.find((f) => typeof f.bulan === 'number')?.bulan;
-      const detYear = fulfilled.find((f) => typeof f.tahun === 'number')?.tahun;
+      if (res.notice) setScanNotice(res.notice);
+
+      const valid = (res.orang || [])
+        .filter((row) => row?.nama && /[PSML]/i.test(row.kode || ''))
+        .sort((a, b) => {
+          if (a.no && b.no) return a.no - b.no;
+          return 0;
+        });
+
+      const detMonth = res.bulan;
+      const detYear = res.tahun;
 
       if (valid.length === 0) {
         setScanMsg(
-          'Tidak ada baris nama yang terbaca. Coba foto yang lebih jelas atau dipotong per bagian.'
+          'Tidak ada baris nama yang terbaca. Coba foto yang lebih jelas atau gunakan mode Presisi.'
         );
       } else {
         setScannedPeople(valid);
@@ -555,11 +532,8 @@ export function ShiftView({
             mismatch ? detYear! : viewYear,
             mismatch ? detMonth! - 1 : viewMonth
           );
-          if (partialWarn) {
-            setScanMsg((prev) => `${prev}${partialWarn}`);
-          }
         } else {
-          setScanMsg(`${valid.length} nama terbaca. Pilih nama Anda.${partialWarn}`);
+          setScanMsg(`${valid.length} nama terbaca. Pilih nama Anda.`);
         }
       }
     } catch (err) {
@@ -1207,10 +1181,36 @@ export function ShiftView({
               onChange={(e) => {
                 setSelectedFile(e.target.files?.[0] || null);
                 setDetectedMonthYear(null);
+                setScanNotice('');
                 setScanMsg('');
               }}
             />
           </label>
+
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--bg)] p-1">
+            <button
+              type="button"
+              onClick={() => setScanMode('precision')}
+              className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors ${
+                scanMode === 'precision'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              Presisi
+            </button>
+            <button
+              type="button"
+              onClick={() => setScanMode('fast')}
+              className={`min-h-[36px] rounded-lg px-2 text-xs font-semibold transition-colors ${
+                scanMode === 'fast'
+                  ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm'
+                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              }`}
+            >
+              Cepat
+            </button>
+          </div>
 
           <button
             type="button"
@@ -1220,6 +1220,12 @@ export function ShiftView({
           >
             {scanning ? 'Memindai...' : 'Pindai Foto'}
           </button>
+
+          {scanNotice && (
+            <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs leading-relaxed text-[var(--ink)]">
+              {scanNotice}
+            </p>
+          )}
 
           {detectedMonthYear && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-[var(--ink)]">

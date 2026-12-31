@@ -88,6 +88,8 @@ export interface ScanShiftResponse {
   orang: ScanShiftPerson[];
   bulan?: number;
   tahun?: number;
+  modelUsed?: 'gemini-helium' | 'gemini-3.5-flash-lite';
+  notice?: string;
 }
 
 export async function scanShiftPhoto(payload: {
@@ -96,14 +98,13 @@ export async function scanShiftPhoto(payload: {
   month: number;
   year: number;
   daysInMonth: number;
-  rowStart?: number;
-  rowEnd?: number;
+  mode?: 'precision' | 'fast';
 }): Promise<ScanShiftResponse> {
   return postJson<ScanShiftResponse>(
     '/api/ai/scan-shift',
     payload,
-    30_000,
-    'Pemindaian foto terlalu lama. Coba potong foto agar lebih fokus atau coba lagi.'
+    payload.mode === 'fast' ? 28_000 : 55_000,
+    'Pemindaian foto terlalu lama. Coba gunakan mode Cepat atau potong foto agar lebih fokus.'
   );
 }
 

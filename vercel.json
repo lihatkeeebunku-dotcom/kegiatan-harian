@@ -5,5 +5,10 @@
   "framework": "vite",
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/index.html" }
-  ]
+  ],
+  "functions": {
+    "api/ai/scan-shift.ts": {
+      "maxDuration": 60
+    }
+  }
 }
