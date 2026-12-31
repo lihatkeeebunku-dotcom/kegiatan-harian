@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  Award,
   BedDouble,
   CalendarPlus,
   Camera,
@@ -156,6 +157,10 @@ export function ShiftView({
   } | null>(null);
   const [scanMode, setScanMode] = useState<'precision' | 'fast'>('precision');
   const [scanNotice, setScanNotice] = useState('');
+  const [hoveredRecapShift, setHoveredRecapShift] = useState<ShiftCode | null>(null);
+  const [monthAnimDir, setMonthAnimDir] = useState<'prev' | 'next' | null>(null);
+  const [partnerStatsFilter, setPartnerStatsFilter] = useState<'ALL' | 'P' | 'S' | 'M'>('ALL');
+  const [showAllPartnerStats, setShowAllPartnerStats] = useState(false);
 
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstDayOffset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
@@ -198,6 +203,77 @@ export function ShiftView({
     }
     return Array.from(counts.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   }, [daysInMonth, viewYear, viewMonth, shifts, shiftRoster, shiftPartners, savedMyNameNorm]);
+
+  // Partner frequency stats: strictly counts colleagues sharing the user's own P/S/M shift
+  const partnerFrequencyStats = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; total: number; byShift: { P: number; S: number; M: number } }
+    >();
+    let totalWorkDays = 0;
+    let totalSharedWorkDays = 0;
+    const shiftWorkDays = { P: 0, S: 0, M: 0 };
+    const shiftSharedDays = { P: 0, S: 0, M: 0 };
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const key = dateKey(viewYear, viewMonth, d);
+      const myCode = shifts[key] || '';
+      if (myCode !== 'P' && myCode !== 'S' && myCode !== 'M') continue;
+      totalWorkDays++;
+      shiftWorkDays[myCode]++;
+
+      const roster = resolveDayRoster(shiftRoster, key, myCode, shiftPartners[key] || []);
+      const seenDay = new Set<string>();
+      let hasPartner = false;
+      for (const nm of roster[myCode]) {
+        const clean = nm.trim();
+        const norm = normalizeNameForMatch(clean);
+        if (!clean || !norm || norm === savedMyNameNorm || seenDay.has(norm)) continue;
+        seenDay.add(norm);
+        hasPartner = true;
+        const cur = map.get(norm) || { name: clean, total: 0, byShift: { P: 0, S: 0, M: 0 } };
+        cur.total++;
+        cur.byShift[myCode]++;
+        map.set(norm, cur);
+      }
+      if (hasPartner) {
+        totalSharedWorkDays++;
+        shiftSharedDays[myCode]++;
+      }
+    }
+
+    const ranking = Array.from(map.values()).sort(
+      (a, b) =>
+        b.total - a.total ||
+        b.byShift.M - a.byShift.M ||
+        b.byShift.S - a.byShift.S ||
+        b.byShift.P - a.byShift.P ||
+        a.name.localeCompare(b.name, 'id')
+    );
+
+    return { ranking, totalWorkDays, totalSharedWorkDays, shiftWorkDays, shiftSharedDays };
+  }, [daysInMonth, viewYear, viewMonth, shifts, shiftRoster, shiftPartners, savedMyNameNorm]);
+
+  const filteredPartnerStats = useMemo(() => {
+    const items = partnerFrequencyStats.ranking
+      .map((item) => ({
+        ...item,
+        count: partnerStatsFilter === 'ALL' ? item.total : item.byShift[partnerStatsFilter],
+      }))
+      .filter((item) => item.count > 0)
+      .sort((a, b) => b.count - a.count || b.total - a.total || a.name.localeCompare(b.name, 'id'));
+    const maxCount = items[0]?.count || 0;
+    const topTied = maxCount > 0 ? items.filter((it) => it.count === maxCount) : [];
+    const activeWorkDays =
+      partnerStatsFilter === 'ALL'
+        ? partnerFrequencyStats.totalWorkDays
+        : partnerFrequencyStats.shiftWorkDays[partnerStatsFilter];
+    const activeSharedDays =
+      partnerStatsFilter === 'ALL'
+        ? partnerFrequencyStats.totalSharedWorkDays
+        : partnerFrequencyStats.shiftSharedDays[partnerStatsFilter];
+    return { items, maxCount, topTied, activeWorkDays, activeSharedDays };
+  }, [partnerFrequencyStats, partnerStatsFilter]);
 
   const queryNorm = colleagueQuery.trim().toLowerCase();
   const colleagueMatchInfo = useMemo(() => {
@@ -283,6 +359,7 @@ export function ShiftView({
 
   const moveMonth = (delta: number) => {
     const d = new Date(viewYear, viewMonth + delta, 1);
+    setMonthAnimDir(delta > 0 ? 'next' : 'prev');
     setViewYear(d.getFullYear());
     setViewMonth(d.getMonth());
     setScannedPeople([]);
@@ -812,16 +889,27 @@ export function ShiftView({
               type="button"
               onClick={() => moveMonth(-1)}
               aria-label="Bulan sebelumnya"
-              className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--ink)] hover:opacity-90"
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--ink)] shift-cell-spring hover:-translate-x-0.5 hover:shadow-sm active:scale-95"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
-            <h2 className="text-lg font-bold capitalize text-[var(--ink)]">{monthLabel}</h2>
+            <h2
+              key={viewMonthKey}
+              className={`text-lg font-bold capitalize text-[var(--ink)] ${
+                monthAnimDir === 'next'
+                  ? 'shift-month-next'
+                  : monthAnimDir === 'prev'
+                    ? 'shift-month-prev'
+                    : ''
+              }`}
+            >
+              {monthLabel}
+            </h2>
             <button
               type="button"
               onClick={() => moveMonth(1)}
               aria-label="Bulan berikutnya"
-              className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--ink)] hover:opacity-90"
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--ink)] shift-cell-spring hover:translate-x-0.5 hover:shadow-sm active:scale-95"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -880,7 +968,16 @@ export function ShiftView({
             </div>
           )}
 
-          <div className="mt-4 grid grid-cols-7 gap-1.5 text-center">
+          <div
+            key={`cal-${viewMonthKey}`}
+            className={`mt-4 grid grid-cols-7 gap-1.5 text-center ${
+              monthAnimDir === 'next'
+                ? 'shift-month-next'
+                : monthAnimDir === 'prev'
+                  ? 'shift-month-prev'
+                  : ''
+            }`}
+          >
             {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((dayName) => (
               <span key={dayName} className="py-1 text-xs font-semibold text-[var(--muted)]">
                 {dayName}
@@ -900,6 +997,8 @@ export function ShiftView({
               const totalPeople = dayRoster.P.length + dayRoster.S.length + dayRoster.M.length;
               const colHit = colleagueMatchInfo.byDate.get(key);
               const isDimmedBySearch = Boolean(queryNorm) && !colHit;
+              const isRecapMatch = hoveredRecapShift !== null && code === hoveredRecapShift;
+              const isDimmedByRecap = hoveredRecapShift !== null && code !== hoveredRecapShift;
               const tooltipParts = [key];
               if (code) tooltipParts.push(`Shift ${SHIFT_NAMES[code]}`);
               if (dayRoster.P.length > 0) tooltipParts.push(`P: ${dayRoster.P.join(', ')}`);
@@ -911,21 +1010,24 @@ export function ShiftView({
                   key={key}
                   type="button"
                   title={tooltipParts.join(' · ')}
+                  aria-pressed={isSelected}
                   onClick={() => setSelectedDate(key)}
-                  className={`relative flex min-h-[58px] flex-col items-center justify-center rounded-xl text-xs font-bold transition-all active:scale-95 tabular-nums ${
+                  className={`relative flex min-h-[58px] flex-col items-center justify-center rounded-xl text-xs font-bold shift-cell-spring hover:-translate-y-0.5 hover:shadow-md active:scale-95 tabular-nums motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
                     SHIFT_CELL_CLASS[code]
                   } ${
-                    isDimmedBySearch ? 'opacity-35' : ''
+                    isDimmedBySearch || isDimmedByRecap ? 'opacity-30 scale-[0.97]' : ''
                   } ${
-                    colHit?.sharedWithMe
-                      ? 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-[var(--surface)]'
-                      : colHit
-                        ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-[var(--surface)]'
-                        : isSelected
-                          ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]'
-                          : isToday
-                            ? 'ring-1 ring-[var(--accent)]/60'
-                            : ''
+                    isRecapMatch
+                      ? 'z-10 scale-[1.05] ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)] shadow-md'
+                      : colHit?.sharedWithMe
+                        ? 'z-10 ring-2 ring-emerald-500 ring-offset-2 ring-offset-[var(--surface)] shadow-sm'
+                        : colHit
+                          ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-[var(--surface)]'
+                          : isSelected
+                            ? 'z-10 scale-[1.03] shift-card-pop ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)] shadow-md'
+                            : isToday
+                              ? 'ring-1 ring-[var(--accent)]/60'
+                              : ''
                   }`}
                 >
                   <span>{d}</span>
@@ -955,23 +1057,38 @@ export function ShiftView({
             })}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--line)] pt-4 text-xs text-[var(--muted)] tabular-nums">
-            <span>
-              P ({shiftHours.P.start}–{shiftHours.P.end}): {shiftStats.P}
-            </span>
-            <span>
-              S ({shiftHours.S.start}–{shiftHours.S.end}): {shiftStats.S}
-            </span>
-            <span>
-              M ({shiftHours.M.start}–{shiftHours.M.end}): {shiftStats.M}
-            </span>
-            <span>L {SHIFT_NAMES.L}: {shiftStats.L}</span>
+          <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-[var(--line)] pt-4 text-xs text-[var(--muted)] tabular-nums">
+            {(['P', 'S', 'M', 'L'] as const).map((code) => {
+              const active = hoveredRecapShift === code;
+              const label =
+                code === 'L'
+                  ? `L ${SHIFT_NAMES.L}: ${shiftStats.L}`
+                  : `${code} (${shiftHours[code].start}–${shiftHours[code].end}): ${shiftStats[code]}`;
+              return (
+                <button
+                  key={`strip-${code}`}
+                  type="button"
+                  onMouseEnter={() => setHoveredRecapShift(code)}
+                  onMouseLeave={() => setHoveredRecapShift((cur) => (cur === code ? null : cur))}
+                  onFocus={() => setHoveredRecapShift(code)}
+                  onBlur={() => setHoveredRecapShift((cur) => (cur === code ? null : cur))}
+                  onClick={() => setHoveredRecapShift((cur) => (cur === code ? null : code))}
+                  className={`rounded-lg px-2 py-1 shift-cell-spring hover:-translate-y-0.5 hover:text-[var(--ink)] active:scale-95 ${
+                    active
+                      ? 'bg-[var(--surface-soft)] font-semibold text-[var(--ink)] shadow-sm ring-1 ring-[var(--accent)]/30'
+                      : 'hover:bg-[var(--surface-soft)]/70'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
 
           {monthlyPatients.enabled && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--bg)] px-4 py-3">
+            <div className="group mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--bg)] px-4 py-3 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-[var(--accent)]/40 hover:shadow-md hover:shadow-[var(--accent)]/10 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
               <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)] transition-all duration-300 ease-out group-hover:scale-105 group-hover:bg-[var(--accent)]/20">
                   <BedDouble className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
@@ -992,7 +1109,7 @@ export function ShiftView({
                     </p>
                   ) : monthlyPatients.data ? (
                     <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="font-mono text-xl font-extrabold tabular-nums text-[var(--ink)]">
+                      <span className="font-mono text-xl font-extrabold tabular-nums text-[var(--ink)] transition-transform duration-300 ease-out group-hover:translate-x-0.5">
                         {monthlyPatients.data.actualPatientCount.toLocaleString('id-ID')}
                       </span>
                       <span className="text-xs font-bold text-[var(--ink)]">pasien unik</span>
@@ -1012,23 +1129,26 @@ export function ShiftView({
                 disabled={monthlyPatients.loading}
                 aria-label="Segarkan total pasien aktual"
                 title="Hitung ulang pasien aktual"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] transition-colors hover:bg-[var(--surface-soft)] disabled:opacity-50"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] transition-all duration-200 ease-out hover:scale-105 hover:border-[var(--accent)]/40 hover:bg-[var(--surface-soft)] active:scale-95 disabled:opacity-50"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${monthlyPatients.loading ? 'animate-spin' : ''}`}
+                  className={`h-3.5 w-3.5 transition-transform duration-300 ${monthlyPatients.loading ? 'animate-spin' : 'hover:rotate-45'}`}
                 />
               </button>
             </div>
           )}
 
           {/* Selected Date Detail & Partner Jaga Editor */}
-          <div className="mt-5 space-y-4 border-t border-[var(--line)] pt-5">
+          <div
+            key={selectedDate}
+            className="shift-panel-in mt-5 space-y-4 border-t border-[var(--line)] pt-5"
+          >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-sm font-bold text-[var(--ink)]">
                   Detail · {formatDateId(selectedDate, true)}
                 </h3>
-                <p className="text-xs text-[var(--muted)]">
+                <p className="text-xs text-[var(--muted)] transition-colors duration-200">
                   {selectedCode
                     ? `Shift ${SHIFT_NAMES[selectedCode]}${
                         selectedCode !== 'L'
@@ -1045,11 +1165,12 @@ export function ShiftView({
                     <button
                       key={opt.label}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => onChangeShift(selectedDate, opt.code)}
-                      className={`min-h-[36px] rounded-xl px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`min-h-[36px] rounded-xl px-3 text-xs font-semibold shift-cell-spring hover:-translate-y-0.5 active:scale-95 whitespace-nowrap ${
                         active
-                          ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                          : 'bg-[var(--surface-soft)] text-[var(--ink)] hover:opacity-85'
+                          ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-md shadow-[var(--accent)]/25 shift-card-pop'
+                          : 'bg-[var(--surface-soft)] text-[var(--ink)] hover:shadow-sm hover:opacity-95'
                       }`}
                     >
                       {opt.label}
@@ -1080,21 +1201,23 @@ export function ShiftView({
                   return (
                     <div
                       key={shiftKey}
-                      className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3 ${
+                      className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3 shift-cell-spring ${
                         isMine
-                          ? 'border-[var(--accent)]/60 bg-[var(--surface)]'
-                          : 'border-[var(--line)] bg-[var(--surface)]/75'
+                          ? '-translate-y-0.5 border-[var(--accent)]/70 bg-[var(--surface)] shadow-md shadow-[var(--accent)]/12 ring-1 ring-[var(--accent)]/20'
+                          : 'border-[var(--line)] bg-[var(--surface)]/75 hover:border-[var(--accent)]/30'
                       }`}
                     >
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-1.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold ${SHIFT_CELL_CLASS[shiftKey]}`}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold transition-transform duration-200 ${
+                              isMine ? 'scale-[1.03]' : ''
+                            } ${SHIFT_CELL_CLASS[shiftKey]}`}
                           >
                             {SHIFT_NAMES[shiftKey]} ({shiftKey})
                           </span>
                           {isMine && (
-                            <span className="rounded-md bg-[var(--accent)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]">
+                            <span className="shift-chip-in rounded-md bg-[var(--accent)]/12 px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent)]">
                               Shift Anda
                             </span>
                           )}
@@ -1374,7 +1497,7 @@ export function ShiftView({
       {/* Rekap Jam Kerja Bulanan */}
       <section
         aria-label="Rekap Jam Kerja Bulanan"
-        className="rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6"
+        className="rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-5 transition-all duration-300 ease-out hover:border-[var(--accent)]/25 hover:shadow-lg hover:shadow-black/5 sm:p-6 motion-reduce:transition-none"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -1382,13 +1505,14 @@ export function ShiftView({
               Rekap Jam Kerja · <span className="capitalize">{monthLabel}</span>
             </h2>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
-              Dihitung otomatis dari jadwal shift bulan ini dan pengaturan jam shift kustom Anda.
+              Dihitung otomatis dari jadwal shift bulan ini. Arahkan atau ketuk kartu shift untuk
+              menyorot tanggal di kalender.
             </p>
           </div>
           <button
             type="button"
             onClick={handleCopyRecap}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-soft)] whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--accent)]/40 hover:bg-[var(--surface-soft)] hover:shadow-sm active:scale-95 whitespace-nowrap"
           >
             {copiedRecap ? (
               <>
@@ -1406,12 +1530,12 @@ export function ShiftView({
 
         <div className="mt-4 grid gap-4 lg:grid-cols-12">
           {/* Total hero card */}
-          <div className="flex flex-col justify-between rounded-2xl bg-gradient-to-br from-[var(--accent)] to-indigo-600 p-4 text-white lg:col-span-5">
-            <div>
+          <div className="group relative flex flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-[var(--accent)] to-indigo-600 p-4 text-white shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-xl hover:shadow-indigo-500/25 active:translate-y-0 after:pointer-events-none after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-white/15 after:to-transparent after:transition-transform after:duration-700 after:ease-out hover:after:translate-x-full lg:col-span-5 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+            <div className="relative z-10">
               <p className="text-[11px] font-semibold text-white/85">
                 Total jam kerja · {monthlyRecap.workDays} hari dinas
               </p>
-              <p className="mt-1 font-mono text-3xl font-extrabold tracking-tight tabular-nums">
+              <p className="mt-1 font-mono text-3xl font-extrabold tracking-tight tabular-nums transition-transform duration-300 ease-out group-hover:translate-x-0.5">
                 {formatDurationHours(monthlyRecap.totalMinutes)}
               </p>
               <p className="mt-1 text-xs text-white/85 tabular-nums">
@@ -1425,7 +1549,7 @@ export function ShiftView({
               const diffMin = monthlyRecap.totalMinutes - targetMin;
               const pct = Math.min(100, Math.round((monthlyRecap.totalMinutes / targetMin) * 100));
               return (
-                <div className="mt-4 border-t border-white/20 pt-3">
+                <div className="relative z-10 mt-4 border-t border-white/20 pt-3">
                   <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
                     <span>
                       {diffMin >= 0
@@ -1436,7 +1560,7 @@ export function ShiftView({
                   </div>
                   <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/25">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${
+                      className={`h-full rounded-full transition-all duration-500 ease-out ${
                         diffMin >= 0 ? 'bg-emerald-300' : 'bg-white'
                       }`}
                       style={{ width: `${pct}%` }}
@@ -1450,37 +1574,76 @@ export function ShiftView({
           {/* Per-shift hours breakdown */}
           <div className="flex flex-col justify-between gap-3 lg:col-span-7">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              {(['P', 'S', 'M'] as const).map((code) => (
-                <div
-                  key={code}
-                  className="rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3"
-                >
-                  <span
-                    className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold ${SHIFT_CELL_CLASS[code]}`}
+              {(['P', 'S', 'M'] as const).map((code) => {
+                const isHighlighted = hoveredRecapShift === code;
+                const hoverAccent =
+                  code === 'P'
+                    ? 'hover:border-sky-400/70 hover:shadow-sky-500/15'
+                    : code === 'S'
+                      ? 'hover:border-amber-400/70 hover:shadow-amber-500/15'
+                      : 'hover:border-violet-400/70 hover:shadow-violet-500/15';
+                const activeAccent =
+                  code === 'P'
+                    ? 'border-sky-500/80 bg-[var(--surface-soft)] shadow-md shadow-sky-500/15 ring-1 ring-sky-400/40 -translate-y-1'
+                    : code === 'S'
+                      ? 'border-amber-500/80 bg-[var(--surface-soft)] shadow-md shadow-amber-500/15 ring-1 ring-amber-400/40 -translate-y-1'
+                      : 'border-violet-500/80 bg-[var(--surface-soft)] shadow-md shadow-violet-500/15 ring-1 ring-violet-400/40 -translate-y-1';
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    aria-pressed={isHighlighted}
+                    onMouseEnter={() => setHoveredRecapShift(code)}
+                    onMouseLeave={() => setHoveredRecapShift((cur) => (cur === code ? null : cur))}
+                    onFocus={() => setHoveredRecapShift(code)}
+                    onBlur={() => setHoveredRecapShift((cur) => (cur === code ? null : cur))}
+                    onClick={() => setHoveredRecapShift((cur) => (cur === code ? null : code))}
+                    className={`group rounded-2xl border p-3 text-left shift-cell-spring hover:-translate-y-1 hover:shadow-lg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
+                      isHighlighted
+                        ? activeAccent
+                        : `border-[var(--line)] bg-[var(--bg)] ${hoverAccent}`
+                    }`}
                   >
-                    {SHIFT_NAMES[code]} ({code})
-                  </span>
-                  <p className="mt-2 font-mono text-lg font-extrabold tabular-nums text-[var(--ink)]">
-                    {formatDurationHours(monthlyRecap.minutesByShift[code])}
-                  </p>
-                  <p className="text-[11px] text-[var(--muted)] tabular-nums">
-                    {monthlyRecap.counts[code]}x · {formatDurationHours(monthlyRecap.perShiftMinutes[code])}
-                  </p>
-                </div>
-              ))}
-              <div className="rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3">
+                    <span
+                      className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold transition-transform duration-300 ease-out group-hover:scale-105 ${SHIFT_CELL_CLASS[code]}`}
+                    >
+                      {SHIFT_NAMES[code]} ({code})
+                    </span>
+                    <p className="mt-2 font-mono text-lg font-extrabold tabular-nums text-[var(--ink)] transition-transform duration-300 ease-out group-hover:translate-x-0.5">
+                      {formatDurationHours(monthlyRecap.minutesByShift[code])}
+                    </p>
+                    <p className="text-[11px] text-[var(--muted)] tabular-nums">
+                      {monthlyRecap.counts[code]}x · {formatDurationHours(monthlyRecap.perShiftMinutes[code])}
+                    </p>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-pressed={hoveredRecapShift === 'L'}
+                onMouseEnter={() => setHoveredRecapShift('L')}
+                onMouseLeave={() => setHoveredRecapShift((cur) => (cur === 'L' ? null : cur))}
+                onFocus={() => setHoveredRecapShift('L')}
+                onBlur={() => setHoveredRecapShift((cur) => (cur === 'L' ? null : cur))}
+                onClick={() => setHoveredRecapShift((cur) => (cur === 'L' ? null : 'L'))}
+                className={`group rounded-2xl border p-3 text-left shift-cell-spring hover:-translate-y-1 hover:shadow-lg active:scale-[0.97] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
+                  hoveredRecapShift === 'L'
+                    ? '-translate-y-1 border-emerald-500/80 bg-[var(--surface-soft)] shadow-md shadow-emerald-500/15 ring-1 ring-emerald-400/40'
+                    : 'border-[var(--line)] bg-[var(--bg)] hover:border-emerald-400/70 hover:shadow-emerald-500/15'
+                }`}
+              >
                 <span
-                  className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold ${SHIFT_CELL_CLASS.L}`}
+                  className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-bold transition-transform duration-300 ease-out group-hover:scale-105 ${SHIFT_CELL_CLASS.L}`}
                 >
                   {SHIFT_NAMES.L} (L)
                 </span>
-                <p className="mt-2 font-mono text-lg font-extrabold tabular-nums text-[var(--ink)]">
+                <p className="mt-2 font-mono text-lg font-extrabold tabular-nums text-[var(--ink)] transition-transform duration-300 ease-out group-hover:translate-x-0.5">
                   {monthlyRecap.counts.L} hari
                 </p>
                 <p className="text-[11px] text-[var(--muted)] tabular-nums">
                   {Math.max(0, monthlyRecap.daysInMonth - monthlyRecap.filledDays)} belum diisi
                 </p>
-              </div>
+              </button>
             </div>
 
             {/* Monthly target presets */}
@@ -1492,10 +1655,10 @@ export function ShiftView({
                     key={preset}
                     type="button"
                     onClick={() => updateTargetHours(preset)}
-                    className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                    className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-all duration-200 ease-out hover:-translate-y-0.5 active:scale-95 ${
                       monthlyTargetHours === preset
-                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                        : 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--surface-soft)]'
+                        ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-sm'
+                        : 'border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-soft)]'
                     }`}
                   >
                     {preset === 0 ? 'Nonaktif' : `${preset} jam`}
@@ -1505,6 +1668,236 @@ export function ShiftView({
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Statistik Frekuensi Partner Jaga Terbanyak */}
+      <section
+        aria-label="Statistik Partner Jaga Terbanyak"
+        className="rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-5 transition-all duration-300 ease-out hover:border-[var(--accent)]/25 hover:shadow-lg hover:shadow-black/5 sm:p-6 motion-reduce:transition-none"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)]/12 text-[var(--accent)]">
+              <Award className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[var(--ink)]">
+                Partner Jaga Terbanyak · <span className="capitalize">{monthLabel}</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--muted)]">
+                Dihitung dari hari Anda satu shift (P/S/M) dengan rekan di bulan ini. Ketuk nama
+                untuk menyorot tanggal di kalender.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg)] p-1 self-start">
+            {([
+              { key: 'ALL', label: 'Semua' },
+              { key: 'P', label: 'Pagi' },
+              { key: 'S', label: 'Siang' },
+              { key: 'M', label: 'Malam' },
+            ] as const).map((tab) => {
+              const active = partnerStatsFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setPartnerStatsFilter(tab.key)}
+                  className={`min-h-[32px] rounded-lg px-2.5 text-[11px] font-semibold transition-all duration-200 ease-out active:scale-95 whitespace-nowrap ${
+                    active
+                      ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {filteredPartnerStats.items.length === 0 ? (
+          <div className="mt-4 rounded-2xl border border-dashed border-[var(--line)] bg-[var(--bg)] px-4 py-6 text-center">
+            <Users className="mx-auto h-6 w-6 text-[var(--muted)]/70" />
+            <p className="mt-2 text-xs font-semibold text-[var(--ink)]">
+              {partnerStatsFilter === 'ALL'
+                ? 'Belum ada data partner satu shift di bulan ini.'
+                : `Belum ada partner pada shift ${SHIFT_NAMES[partnerStatsFilter]} bulan ini.`}
+            </p>
+            <p className="mt-1 text-[11px] text-[var(--muted)]">
+              Pindai foto jadwal atau tambahkan petugas jaga pada tanggal shift Anda untuk melihat
+              statistik.
+            </p>
+          </div>
+        ) : (
+          <div key={partnerStatsFilter} className="shift-panel-in mt-4 space-y-4">
+            {/* Compact KPI highlights */}
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <div className="group rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3.5 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-amber-400/50 hover:shadow-md hover:shadow-amber-500/10 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+                <p className="text-[11px] font-semibold text-[var(--muted)]">Paling sering bareng</p>
+                <p className="mt-1 truncate text-sm font-extrabold text-[var(--ink)]">
+                  {filteredPartnerStats.topTied.length === 1
+                    ? filteredPartnerStats.topTied[0].name
+                    : `${filteredPartnerStats.topTied[0].name} +${filteredPartnerStats.topTied.length - 1}`}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                  {filteredPartnerStats.maxCount}x satu shift
+                </p>
+              </div>
+              <div className="group rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3.5 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-[var(--accent)]/40 hover:shadow-md hover:shadow-[var(--accent)]/10 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+                <p className="text-[11px] font-semibold text-[var(--muted)]">Total rekan berbeda</p>
+                <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[var(--ink)]">
+                  {filteredPartnerStats.items.length}
+                </p>
+                <p className="text-[11px] text-[var(--muted)]">
+                  {partnerStatsFilter === 'ALL'
+                    ? 'rekan satu shift'
+                    : `rekan di shift ${SHIFT_NAMES[partnerStatsFilter]}`}
+                </p>
+              </div>
+              <div className="group rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3.5 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-emerald-400/50 hover:shadow-md hover:shadow-emerald-500/10 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+                <p className="text-[11px] font-semibold text-[var(--muted)]">
+                  Hari dengan data partner
+                </p>
+                <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[var(--ink)]">
+                  {filteredPartnerStats.activeSharedDays}
+                  <span className="text-sm font-semibold text-[var(--muted)]">
+                    /{filteredPartnerStats.activeWorkDays}
+                  </span>
+                </p>
+                <p className="text-[11px] text-[var(--muted)]">hari dinas tercatat</p>
+              </div>
+            </div>
+
+            {/* Ranked list with proportional bars */}
+            <div className="space-y-2">
+              {(showAllPartnerStats
+                ? filteredPartnerStats.items
+                : filteredPartnerStats.items.slice(0, 6)
+              ).map((item, idx) => {
+                const pct =
+                  filteredPartnerStats.maxCount > 0
+                    ? Math.max(6, Math.round((item.count / filteredPartnerStats.maxCount) * 100))
+                    : 0;
+                const isSelected = queryNorm === item.name.toLowerCase();
+                const rankBadge =
+                  idx === 0
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                    : idx === 1
+                      ? 'bg-slate-400/15 text-slate-700 dark:text-slate-300 border-slate-400/30'
+                      : idx === 2
+                        ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30'
+                        : 'bg-[var(--surface-soft)] text-[var(--muted)] border-transparent';
+                const barColor =
+                  partnerStatsFilter === 'P'
+                    ? 'bg-sky-500'
+                    : partnerStatsFilter === 'S'
+                      ? 'bg-amber-500'
+                      : partnerStatsFilter === 'M'
+                        ? 'bg-violet-500'
+                        : idx === 0
+                          ? 'bg-amber-500'
+                          : 'bg-[var(--accent)]';
+                const sharePct =
+                  filteredPartnerStats.activeWorkDays > 0
+                    ? Math.round((item.count / filteredPartnerStats.activeWorkDays) * 100)
+                    : 0;
+
+                return (
+                  <button
+                    key={item.name}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setColleagueQuery(isSelected ? '' : item.name);
+                      if (!isSelected) {
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }}
+                    className={`group w-full rounded-2xl border px-3.5 py-2.5 text-left transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-sm active:scale-[0.995] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${
+                      isSelected
+                        ? 'border-emerald-500/70 bg-emerald-500/5 ring-1 ring-emerald-500/30'
+                        : 'border-[var(--line)] bg-[var(--bg)] hover:border-[var(--accent)]/40 hover:bg-[var(--surface-soft)]/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border font-mono text-[11px] font-extrabold tabular-nums ${rankBadge}`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span className="truncate text-xs font-bold text-[var(--ink)] sm:text-sm">
+                          {item.name}
+                        </span>
+                        <div className="hidden items-center gap-1 sm:flex">
+                          {(['P', 'S', 'M'] as const).map((code) => {
+                            const n = item.byShift[code];
+                            if (!n) return null;
+                            return (
+                              <span
+                                key={code}
+                                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${SHIFT_CELL_CLASS[code]}`}
+                              >
+                                {code}:{n}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-baseline gap-1.5">
+                        <span className="font-mono text-sm font-extrabold tabular-nums text-[var(--ink)]">
+                          {item.count}x
+                        </span>
+                        <span className="font-mono text-[10px] font-semibold text-[var(--muted)] tabular-nums">
+                          {sharePct}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 flex items-center gap-2">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--surface-soft)]">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ease-out ${barColor}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1 sm:hidden">
+                        {(['P', 'S', 'M'] as const).map((code) => {
+                          const n = item.byShift[code];
+                          if (!n) return null;
+                          return (
+                            <span
+                              key={code}
+                              className={`rounded px-1 py-0.5 font-mono text-[9px] font-bold tabular-nums ${SHIFT_CELL_CLASS[code]}`}
+                            >
+                              {code}:{n}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {filteredPartnerStats.items.length > 6 && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAllPartnerStats((v) => !v)}
+                  className="min-h-[36px] rounded-xl border border-[var(--line)] bg-[var(--bg)] px-4 text-xs font-semibold text-[var(--ink)] transition-all duration-200 hover:border-[var(--accent)]/40 hover:bg-[var(--surface-soft)] active:scale-95"
+                >
+                  {showAllPartnerStats
+                    ? 'Tampilkan 6 teratas'
+                    : `Lihat semua ${filteredPartnerStats.items.length} rekan`}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );

@@ -153,6 +153,93 @@ body {
   animation: dash-enter 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.shift-cell-spring {
+  transition:
+    transform 280ms cubic-bezier(0.34, 1.38, 0.64, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+@keyframes shift-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.shift-panel-in {
+  animation: shift-panel-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes shift-month-from-right {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes shift-month-from-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.shift-month-next {
+  animation: shift-month-from-right 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.shift-month-prev {
+  animation: shift-month-from-left 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes shift-card-pop {
+  0% {
+    transform: scale(0.96);
+  }
+  60% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.shift-card-pop {
+  animation: shift-card-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes shift-chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.shift-chip-in {
+  animation: shift-chip-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Official-style Google Sign-In button */
 .gsi-material-button {
   -webkit-user-select: none;
