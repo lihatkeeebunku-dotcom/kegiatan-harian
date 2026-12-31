@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BedDouble,
   CalendarPlus,
   Camera,
   Check,
@@ -9,6 +10,7 @@ import {
   Copy,
   Link2,
   Plus,
+  RefreshCw,
   Search,
   Users,
   X,
@@ -19,6 +21,7 @@ import {
   extractSpreadsheetId,
   loadHandoverSheetId,
   saveHandoverSheetId,
+  useMonthlyPatientCount,
 } from '../hooks/usePatientCount';
 import {
   computeMonthlyWorkRecap,
@@ -105,6 +108,7 @@ export function ShiftView({
   const [selectedDate, setSelectedDate] = useState(todayIso);
   const [colleagueQuery, setColleagueQuery] = useState('');
   const [exportedIcsMsg, setExportedIcsMsg] = useState('');
+  const [handoverSheetId, setHandoverSheetId] = useState<string>(() => loadHandoverSheetId());
   const [handoverLinkInput, setHandoverLinkInput] = useState(() => {
     const id = loadHandoverSheetId();
     return id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : '';
@@ -145,6 +149,7 @@ export function ShiftView({
     [shifts, shiftHours, viewMonthKey]
   );
   const shiftStats = monthlyRecap.counts;
+  const monthlyPatients = useMonthlyPatientCount(viewMonthKey, handoverSheetId);
 
   const savedMyNameLower = String(loadLocal('jaga_nama', '') || '')
     .trim()
@@ -238,6 +243,11 @@ export function ShiftView({
       `- Siang (${shiftHours.S.start}–${shiftHours.S.end}): ${monthlyRecap.counts.S}x = ${formatDurationHours(monthlyRecap.minutesByShift.S)}`,
       `- Malam (${shiftHours.M.start}–${shiftHours.M.end}): ${monthlyRecap.counts.M}x = ${formatDurationHours(monthlyRecap.minutesByShift.M)}`,
       `Rata-rata: ${monthlyRecap.avgHoursPerWeek.toFixed(1).replace('.', ',')} jam/minggu`,
+      ...(monthlyPatients.data && !monthlyPatients.data.notFound
+        ? [
+            `Total pasien aktual: ${monthlyPatients.data.actualPatientCount} pasien unik (${monthlyPatients.data.daysWithPatients} hari operan)`,
+          ]
+        : []),
       ...(targetLine ? [targetLine] : []),
     ];
     try {
@@ -564,13 +574,15 @@ export function ShiftView({
                   const trimmed = handoverLinkInput.trim();
                   if (!trimmed) {
                     saveHandoverSheetId('');
+                    setHandoverSheetId('');
                     setHandoverMsg('Sinkronisasi jumlah pasien dimatikan.');
                   } else if (!extractSpreadsheetId(trimmed)) {
                     setHandoverMsg('Link spreadsheet tidak dikenali.');
                   } else {
                     const id = saveHandoverSheetId(trimmed);
+                    setHandoverSheetId(id);
                     setHandoverLinkInput(`https://docs.google.com/spreadsheets/d/${id}/edit`);
-                    setHandoverMsg('Link disimpan. Buka Beranda untuk memuat jumlah pasien.');
+                    setHandoverMsg('Link disimpan. Jumlah pasien akan dimuat otomatis.');
                   }
                   window.setTimeout(() => setHandoverMsg(''), 3500);
                 }}
@@ -750,6 +762,59 @@ export function ShiftView({
             </span>
             <span>L {SHIFT_NAMES.L}: {shiftStats.L}</span>
           </div>
+
+          {monthlyPatients.enabled && (
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--bg)] px-4 py-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
+                  <BedDouble className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-[var(--muted)]">
+                    Total pasien aktual · <span className="capitalize">{monthLabel}</span>
+                  </p>
+                  {monthlyPatients.loading && !monthlyPatients.data ? (
+                    <p className="mt-0.5 text-xs font-medium text-[var(--muted)] animate-pulse">
+                      Menghitung pasien unik dari spreadsheet…
+                    </p>
+                  ) : monthlyPatients.error && !monthlyPatients.data ? (
+                    <p className="mt-0.5 text-xs font-semibold text-rose-600 dark:text-rose-300">
+                      Gagal memuat data pasien bulan ini.
+                    </p>
+                  ) : monthlyPatients.data?.notFound ? (
+                    <p className="mt-0.5 text-xs font-medium text-[var(--muted)]">
+                      Belum ada tab operan untuk bulan ini.
+                    </p>
+                  ) : monthlyPatients.data ? (
+                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span className="font-mono text-xl font-extrabold tabular-nums text-[var(--ink)]">
+                        {monthlyPatients.data.actualPatientCount.toLocaleString('id-ID')}
+                      </span>
+                      <span className="text-xs font-bold text-[var(--ink)]">pasien unik</span>
+                      <span className="text-[11px] text-[var(--muted)] tabular-nums">
+                        · dari {monthlyPatients.data.daysWithPatients} hari operan
+                        {monthlyPatients.data.dailySumCount > monthlyPatients.data.actualPatientCount
+                          ? ` (${monthlyPatients.data.dailySumCount.toLocaleString('id-ID')} catatan harian)`
+                          : ''}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={monthlyPatients.reload}
+                disabled={monthlyPatients.loading}
+                aria-label="Segarkan total pasien aktual"
+                title="Hitung ulang pasien aktual"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] transition-colors hover:bg-[var(--surface-soft)] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${monthlyPatients.loading ? 'animate-spin' : ''}`}
+                />
+              </button>
+            </div>
+          )}
 
           {/* Selected Date Detail & Partner Jaga Editor */}
           <div className="mt-5 space-y-4 border-t border-[var(--line)] pt-5">

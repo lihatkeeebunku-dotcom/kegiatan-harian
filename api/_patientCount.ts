@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 const DEFAULT_HANDOVER_SHEET_ID = '14SHv1TM_WrVIUX-SDIgEaNGR90PXiWix';
 const ID_MONTH_NAMES = [
   'januari',
@@ -43,6 +45,18 @@ export interface PatientCountResult {
   latestSheetName?: string;
 }
 
+export interface MonthlyPatientCountResult {
+  ok: true;
+  month: string; // YYYY-MM
+  actualPatientCount: number;
+  dailySumCount: number;
+  daysWithTabs: number;
+  daysWithPatients: number;
+  latestDateKey?: string;
+  updatedAt: string;
+  notFound?: boolean;
+}
+
 interface SheetTab {
   name: string;
   gid: string;
@@ -56,16 +70,27 @@ interface GridCell {
 const TABS_CACHE_TTL_MS = 2 * 60 * 60_000;
 const TABS_MISS_REFRESH_MS = 2 * 60_000;
 const COUNT_CACHE_TTL_MS = 3 * 60_000;
+const MONTH_COUNT_CACHE_TTL_MS = 5 * 60_000;
+const PAST_MONTH_CACHE_TTL_MS = 6 * 60 * 60_000;
 const NOT_FOUND_CACHE_TTL_MS = 45_000;
 const EDIT_TIMEOUT_MS = 4_500;
 const UPSTREAM_TIMEOUT_MS = 9_000;
+const GVIZ_TIMEOUT_MS = 6_000;
 
 const sheetTabsCache = new Map<string, { fetchedAt: number; tabs: SheetTab[] }>();
 const patientCountCache = new Map<string, { fetchedAt: number; payload: PatientCountResult }>();
+const monthlyCountCache = new Map<
+  string,
+  { fetchedAt: number; payload: MonthlyPatientCountResult }
+>();
 const inFlightTabs = new Map<string, Promise<SheetTab[]>>();
 const inFlightCounts = new Map<
   string,
   Promise<{ status: number; body: PatientCountResult | { error: string } }>
+>();
+const inFlightMonthCounts = new Map<
+  string,
+  Promise<{ status: number; body: MonthlyPatientCountResult | { error: string } }>
 >();
 
 function matchDateTab(tabs: SheetTab[], isoDate: string): SheetTab | null {
@@ -611,6 +636,226 @@ export async function getPatientCountSummary(params: {
 
   if (!params.force) {
     inFlightCounts.set(cacheKey, task);
+  }
+  return task;
+}
+
+function parseCsvGrid(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch !== '\r') {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * Extracts and normalizes only the patient name from line 1 of column C
+ * so identical patients across different dates/notes deduplicate accurately.
+ */
+function normalizePatientName(raw: string): string {
+  let s = raw.split(/\r?\n/)[0].toUpperCase();
+  s = s.replace(/\([^)]*\)/g, ' ');
+  s = s.replace(/:.*$/, ' ');
+  s = s.replace(/^(BY\.?\s*NY|TN|NY|SDRI?|AN|BY|NN|BPK|IBU|MR|MRS)\.?\s+/g, '');
+  s = s.replace(/[.,;:\-_/\s]+(TN|NY|SDRI?|AN|BY|NN)\.?$/g, '');
+  s = s.replace(/\d+/g, ' ');
+  s = s.replace(/[^A-Z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+function hashNormalizedName(name: string): string {
+  return createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 20);
+}
+
+function getCurrentMonthKeyWib(): string {
+  return new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
+}
+
+function collectMonthTabs(tabs: SheetTab[], monthKey: string): Array<{ gid: string; dateKey: string }> {
+  const targetPrefix = Number(monthKey.replace('-', '')); // e.g. 202612
+  const byDate = new Map<string, string>();
+  for (const tab of tabs) {
+    const keyNum = parseTabDateKey(tab.name);
+    if (keyNum === 0) continue;
+    if (Math.floor(keyNum / 100) !== targetPrefix) continue;
+    const yyyy = String(Math.floor(keyNum / 10000));
+    const mm = String(Math.floor((keyNum % 10000) / 100)).padStart(2, '0');
+    const dd = String(keyNum % 100).padStart(2, '0');
+    const iso = `${yyyy}-${mm}-${dd}`;
+    if (!byDate.has(iso)) {
+      byDate.set(iso, tab.gid);
+    }
+  }
+  return Array.from(byDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([dateKey, gid]) => ({ dateKey, gid }));
+}
+
+async function fetchTabPatientHashes(sheetId: string, gid: string): Promise<string[]> {
+  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${encodeURIComponent(gid)}&range=A1:F60`;
+  const resp = await fetch(url, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+    signal: AbortSignal.timeout(GVIZ_TIMEOUT_MS),
+  });
+  if (!resp.ok) return [];
+
+  // Strictly parse in memory and discard ALL raw text immediately — only one-way hashes stay in RAM
+  const rows = parseCsvGrid(await resp.text());
+  const dayHashes = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const sh = (r[5] || '').trim().toUpperCase();
+    if (sh !== 'PAGI' && sh !== 'SORE' && sh !== 'MALAM') continue;
+    const cell = (r[2] || '').trim();
+    if (!isRealPatientEntry(cell)) continue;
+    const normalized = normalizePatientName(cell);
+    if (normalized.length < 2) continue;
+    dayHashes.add(hashNormalizedName(normalized));
+  }
+  return Array.from(dayHashes);
+}
+
+export async function getMonthlyPatientCountSummary(params: {
+  rawMonth: string;
+  rawSheetId?: string;
+  force?: boolean;
+}): Promise<{ status: number; body: MonthlyPatientCountResult | { error: string } }> {
+  const rawMonth = params.rawMonth.trim();
+  const rawSheetId = (
+    params.rawSheetId ||
+    process.env.HANDOVER_SHEET_ID ||
+    DEFAULT_HANDOVER_SHEET_ID
+  ).trim();
+
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(rawMonth)) {
+    return { status: 400, body: { error: 'Format bulan tidak valid (YYYY-MM).' } };
+  }
+  if (!/^[a-zA-Z0-9_-]{20,64}$/.test(rawSheetId)) {
+    return { status: 400, body: { error: 'ID spreadsheet tidak valid.' } };
+  }
+
+  const isPastMonth = rawMonth < getCurrentMonthKeyWib();
+  const cacheKey = `${rawSheetId}:month:${rawMonth}`;
+  const cached = monthlyCountCache.get(cacheKey);
+  const ttl = cached?.payload.notFound
+    ? NOT_FOUND_CACHE_TTL_MS
+    : isPastMonth
+      ? PAST_MONTH_CACHE_TTL_MS
+      : MONTH_COUNT_CACHE_TTL_MS;
+
+  if (cached && Date.now() - cached.fetchedAt < ttl && !params.force) {
+    return { status: 200, body: cached.payload };
+  }
+
+  if (!params.force) {
+    const existing = inFlightMonthCounts.get(cacheKey);
+    if (existing) return existing;
+  }
+
+  const task = (async (): Promise<{
+    status: number;
+    body: MonthlyPatientCountResult | { error: string };
+  }> => {
+    let tabResult = await fetchSheetTabs(rawSheetId, Boolean(params.force));
+    let monthTabs = collectMonthTabs(tabResult.tabs, rawMonth);
+
+    if (
+      monthTabs.length === 0 &&
+      !params.force &&
+      Date.now() - tabResult.fetchedAt >= TABS_MISS_REFRESH_MS
+    ) {
+      try {
+        tabResult = await fetchSheetTabs(rawSheetId, true);
+        monthTabs = collectMonthTabs(tabResult.tabs, rawMonth);
+      } catch {
+        // Keep previous tabs
+      }
+    }
+
+    if (monthTabs.length === 0) {
+      const emptyPayload: MonthlyPatientCountResult = {
+        ok: true,
+        month: rawMonth,
+        actualPatientCount: 0,
+        dailySumCount: 0,
+        daysWithTabs: 0,
+        daysWithPatients: 0,
+        updatedAt: new Date().toISOString(),
+        notFound: true,
+      };
+      monthlyCountCache.set(cacheKey, { fetchedAt: Date.now(), payload: emptyPayload });
+      return { status: 200, body: emptyPayload };
+    }
+
+    const uniquePatients = new Set<string>();
+    let dailySumCount = 0;
+    let daysWithPatients = 0;
+    const BATCH_SIZE = 12;
+
+    for (let i = 0; i < monthTabs.length; i += BATCH_SIZE) {
+      const batch = monthTabs.slice(i, i + BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map((t) => fetchTabPatientHashes(rawSheetId, t.gid).catch(() => [] as string[]))
+      );
+      for (const hashes of results) {
+        if (hashes.length > 0) {
+          daysWithPatients++;
+          dailySumCount += hashes.length;
+          for (const h of hashes) uniquePatients.add(h);
+        }
+      }
+    }
+
+    const payload: MonthlyPatientCountResult = {
+      ok: true,
+      month: rawMonth,
+      actualPatientCount: uniquePatients.size,
+      dailySumCount,
+      daysWithTabs: monthTabs.length,
+      daysWithPatients,
+      latestDateKey: monthTabs[monthTabs.length - 1]?.dateKey,
+      updatedAt: new Date().toISOString(),
+    };
+    monthlyCountCache.set(cacheKey, { fetchedAt: Date.now(), payload });
+    return { status: 200, body: payload };
+  })().finally(() => {
+    inFlightMonthCounts.delete(cacheKey);
+  });
+
+  if (!params.force) {
+    inFlightMonthCounts.set(cacheKey, task);
   }
   return task;
 }

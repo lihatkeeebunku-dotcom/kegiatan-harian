@@ -187,3 +187,146 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
     reload: () => setReloadTick((t) => t + 1),
   };
 }
+
+const MONTH_CACHE_PREFIX = 'jaga_patient_month_v1_';
+const MONTH_CACHE_TTL = 5 * 60 * 1000;
+const PAST_MONTH_CACHE_TTL = 6 * 60 * 60 * 1000;
+
+export interface MonthlyPatientCountData {
+  month: string; // YYYY-MM
+  actualPatientCount: number;
+  dailySumCount: number;
+  daysWithTabs: number;
+  daysWithPatients: number;
+  latestDateKey?: string;
+  updatedAt: string;
+  notFound?: boolean;
+}
+
+interface CachedMonthEntry {
+  savedAt: number;
+  data: MonthlyPatientCountData;
+}
+
+const memoryMonthCache = new Map<string, CachedMonthEntry>();
+
+function makeMonthCacheKey(sheetId: string, monthKey: string): string {
+  return `${MONTH_CACHE_PREFIX}${sheetId}_${monthKey}`;
+}
+
+function readCachedMonth(sheetId: string, monthKey: string): CachedMonthEntry | null {
+  if (!sheetId || !monthKey) return null;
+  const key = makeMonthCacheKey(sheetId, monthKey);
+  const mem = memoryMonthCache.get(key);
+  if (mem?.data?.month === monthKey) return mem;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || 'null') as CachedMonthEntry | null;
+    if (parsed?.data?.month === monthKey) {
+      memoryMonthCache.set(key, parsed);
+      return parsed;
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return null;
+}
+
+function writeCachedMonth(sheetId: string, monthKey: string, data: MonthlyPatientCountData) {
+  const key = makeMonthCacheKey(sheetId, monthKey);
+  const entry: CachedMonthEntry = { savedAt: Date.now(), data };
+  memoryMonthCache.set(key, entry);
+  try {
+    localStorage.setItem(key, JSON.stringify(entry));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function useMonthlyPatientCount(monthKey: string, sheetId?: string) {
+  const activeSheetId = sheetId !== undefined ? sheetId : loadHandoverSheetId();
+  const [data, setData] = useState<MonthlyPatientCountData | null>(() => {
+    const hit = readCachedMonth(activeSheetId, monthKey);
+    return hit ? hit.data : null;
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    if (!activeSheetId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) {
+      setData(null);
+      setLoading(false);
+      setError(false);
+      return;
+    }
+
+    const cached = readCachedMonth(activeSheetId, monthKey);
+    const currentMonthKey = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
+    const isPastMonth = monthKey < currentMonthKey;
+    let cacheFresh = false;
+    if (cached) {
+      setData(cached.data);
+      const ttl = cached.data.notFound
+        ? NOT_FOUND_CACHE_TTL
+        : isPastMonth
+          ? PAST_MONTH_CACHE_TTL
+          : MONTH_CACHE_TTL;
+      cacheFresh = Date.now() - cached.savedAt < ttl;
+    } else {
+      setData(null);
+    }
+    setError(false);
+
+    if (reloadTick === 0 && cacheFresh) {
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    const force = reloadTick > 0 ? '&force=1' : '';
+
+    fetch(
+      `/api/patient-count?month=${encodeURIComponent(monthKey)}&sheetId=${encodeURIComponent(activeSheetId)}${force}`,
+      { signal: controller.signal }
+    )
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Fetch failed'))))
+      .then((json: MonthlyPatientCountData & { ok?: boolean }) => {
+        if (!active || !json?.ok) return;
+        const clean: MonthlyPatientCountData = {
+          month: json.month,
+          actualPatientCount: Number(json.actualPatientCount) || 0,
+          dailySumCount: Number(json.dailySumCount) || 0,
+          daysWithTabs: Number(json.daysWithTabs) || 0,
+          daysWithPatients: Number(json.daysWithPatients) || 0,
+          latestDateKey: typeof json.latestDateKey === 'string' ? json.latestDateKey : undefined,
+          updatedAt: json.updatedAt,
+          notFound: json.notFound,
+        };
+        setData(clean);
+        setError(false);
+        setLoading(false);
+        writeCachedMonth(activeSheetId, monthKey, clean);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setError(true);
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [monthKey, activeSheetId, reloadTick]);
+
+  return {
+    data,
+    loading,
+    error,
+    enabled: Boolean(activeSheetId),
+    reload: () => setReloadTick((t) => t + 1),
+  };
+}

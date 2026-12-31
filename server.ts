@@ -3,7 +3,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
-import { getPatientCountSummary } from './api/_patientCount.js';
+import { getMonthlyPatientCountSummary, getPatientCountSummary } from './api/_patientCount.js';
 import { handleOwnTracksWebhook } from './api/_owntracks.js';
 import { runTrainerChat, runTrainerChecklist, runTrainerPlan } from './api/_trainer.js';
 
@@ -45,9 +45,32 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/patient-count', async (req, res) => {
   try {
     const force = req.query.force === '1';
+    const rawMonth = typeof req.query.month === 'string' ? req.query.month.trim() : '';
+    const rawSheetId = typeof req.query.sheetId === 'string' ? req.query.sheetId : undefined;
+
+    if (rawMonth) {
+      const result = await getMonthlyPatientCountSummary({
+        rawMonth,
+        rawSheetId,
+        force,
+      });
+      const currentMonth = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
+      const isPast = rawMonth < currentMonth;
+      res.setHeader(
+        'Cache-Control',
+        !force && result.status === 200
+          ? isPast
+            ? 'public, s-maxage=3600, stale-while-revalidate=86400'
+            : 'public, s-maxage=120, stale-while-revalidate=600'
+          : 'no-store'
+      );
+      res.status(result.status).json(result.body);
+      return;
+    }
+
     const result = await getPatientCountSummary({
       rawDate: String(req.query.date || ''),
-      rawSheetId: typeof req.query.sheetId === 'string' ? req.query.sheetId : undefined,
+      rawSheetId,
       rawGid: typeof req.query.gid === 'string' ? req.query.gid : undefined,
       force,
     });

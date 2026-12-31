@@ -1,5 +1,5 @@
 import type { ApiRes } from './_ai.js';
-import { getPatientCountSummary } from './_patientCount.js';
+import { getMonthlyPatientCountSummary, getPatientCountSummary } from './_patientCount.js';
 
 interface QueryReq {
   method?: string;
@@ -29,9 +29,32 @@ export default async function handler(req: QueryReq, res: ApiRes) {
 
   try {
     const force = readQueryParam(req, 'force') === '1';
+    const rawMonth = readQueryParam(req, 'month').trim();
+    const rawSheetId = readQueryParam(req, 'sheetId') || undefined;
+
+    if (rawMonth) {
+      const result = await getMonthlyPatientCountSummary({
+        rawMonth,
+        rawSheetId,
+        force,
+      });
+      const currentMonth = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
+      const isPast = rawMonth < currentMonth;
+      res.setHeader?.(
+        'Cache-Control',
+        !force && result.status === 200
+          ? isPast
+            ? 'public, s-maxage=3600, stale-while-revalidate=86400'
+            : 'public, s-maxage=120, stale-while-revalidate=600'
+          : 'no-store'
+      );
+      res.status(result.status).json(result.body);
+      return;
+    }
+
     const result = await getPatientCountSummary({
       rawDate: readQueryParam(req, 'date'),
-      rawSheetId: readQueryParam(req, 'sheetId') || undefined,
+      rawSheetId,
       rawGid: readQueryParam(req, 'gid') || undefined,
       force,
     });
