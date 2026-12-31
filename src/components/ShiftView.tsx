@@ -37,7 +37,7 @@ import {
   type DayShiftRoster,
   type ShiftRosterMap,
 } from '../lib/storage';
-import { scanShiftPhoto } from '../lib/ai';
+import { scanShiftPhoto, type ScanShiftPerson } from '../lib/ai';
 
 const SHIFT_CELL_CLASS: Record<ShiftCode, string> = {
   '': 'bg-[var(--surface-soft)] text-[var(--ink)]',
@@ -76,16 +76,26 @@ interface ShiftViewProps {
 
 async function fileToJpegBase64(file: File): Promise<{ base64: string; mimeType: string }> {
   const bitmap = await createImageBitmap(file);
-  const k = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * k);
-  canvas.height = Math.round(bitmap.height * k);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Kanvas tidak tersedia.');
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-  const base64 = dataUrl.split(',')[1] || '';
-  return { base64, mimeType: 'image/jpeg' };
+  try {
+    const k = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * k);
+    canvas.height = Math.round(bitmap.height * k);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Kanvas tidak tersedia.');
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    const base64 = dataUrl.split(',')[1] || '';
+    return { base64, mimeType: 'image/jpeg' };
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+function normalizeNameForMatch(name: string): string {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 }
 
 export function ShiftView({
@@ -130,11 +140,20 @@ export function ShiftView({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState('');
-  const [scannedPeople, setScannedPeople] = useState<Array<{ nama: string; kode: string }>>([]);
+  const [scannedPeople, setScannedPeople] = useState<ScanShiftPerson[]>([]);
   const [pickedIndex, setPickedIndex] = useState<string>('');
   const [pendingApply, setPendingApply] = useState<Array<[string, ShiftCode]>>([]);
   const [pendingPartners, setPendingPartners] = useState<Record<string, string[]>>({});
   const [pendingRoster, setPendingRoster] = useState<ShiftRosterMap>({});
+  const [previewCodes, setPreviewCodes] = useState<ShiftCode[]>([]);
+  const [previewRaw, setPreviewRaw] = useState<string[]>([]);
+  const [previewTargetYM, setPreviewTargetYM] = useState<{ year: number; month0: number } | null>(
+    null
+  );
+  const [detectedMonthYear, setDetectedMonthYear] = useState<{
+    month: number;
+    year: number;
+  } | null>(null);
 
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const firstDayOffset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
@@ -268,37 +287,42 @@ export function ShiftView({
     setPendingApply([]);
     setPendingPartners({});
     setPendingRoster({});
+    setPreviewCodes([]);
+    setPreviewRaw([]);
+    setPreviewTargetYM(null);
+    setDetectedMonthYear(null);
     setScanMsg('');
   };
 
-  const applySelection = (indexStr: string, list: Array<{ nama: string; kode: string }>) => {
-    setPickedIndex(indexStr);
-    if (indexStr === '') {
-      setPendingApply([]);
-      setPendingPartners({});
-      setPendingRoster({});
-      return;
-    }
-    const idxNum = Number(indexStr);
+  const buildPendingForCodes = (
+    idxNum: number,
+    list: ScanShiftPerson[],
+    codesForPerson: ShiftCode[],
+    targetYear: number,
+    targetMonth0: number
+  ) => {
     const person = list[idxNum];
-    if (!person) return;
-    saveLocal('jaga_nama', person.nama);
-
+    const targetDays = new Date(targetYear, targetMonth0 + 1, 0).getDate();
     const parsed: Array<[string, ShiftCode]> = [];
     const partnersByDate: Record<string, string[]> = {};
     const rosterByDate: ShiftRosterMap = {};
     let partnerDayCount = 0;
     let rosterDayCount = 0;
 
-    for (let dayIdx = 0; dayIdx < daysInMonth; dayIdx++) {
-      const key = dateKey(viewYear, viewMonth, dayIdx + 1);
+    const myName = person?.nama.trim() || '';
+    const myNameLow = myName.toLowerCase();
+
+    for (let dayIdx = 0; dayIdx < targetDays; dayIdx++) {
+      const key = dateKey(targetYear, targetMonth0, dayIdx + 1);
+      const ch = codesForPerson[dayIdx] || '';
 
       const dayRoster: DayShiftRoster = { P: [], S: [], M: [] };
       const seenByShift = { P: new Set<string>(), S: new Set<string>(), M: new Set<string>() };
-      for (const other of list) {
-        const otherCode = (other.kode[dayIdx] || '').toUpperCase();
+      list.forEach((other, oIdx) => {
+        const otherCode =
+          oIdx === idxNum ? ch : ((other.kode[dayIdx] || '').toUpperCase() as ShiftCode);
         const nm = other.nama.trim();
-        if (!nm) continue;
+        if (!nm) return;
         if (otherCode === 'P' || otherCode === 'S' || otherCode === 'M') {
           const low = nm.toLowerCase();
           if (!seenByShift[otherCode].has(low)) {
@@ -306,13 +330,12 @@ export function ShiftView({
             dayRoster[otherCode].push(nm);
           }
         }
-      }
+      });
       if (dayRoster.P.length > 0 || dayRoster.S.length > 0 || dayRoster.M.length > 0) {
         rosterByDate[key] = dayRoster;
         rosterDayCount++;
       }
 
-      const ch = (person.kode[dayIdx] || '').toUpperCase() as ShiftCode;
       if (ch !== 'P' && ch !== 'S' && ch !== 'M' && ch !== 'L') continue;
       parsed.push([key, ch]);
 
@@ -320,6 +343,7 @@ export function ShiftView({
         const colleagues = list
           .filter((other, oIdx) => {
             if (oIdx === idxNum) return false;
+            if (myNameLow && other.nama.trim().toLowerCase() === myNameLow) return false;
             return (other.kode[dayIdx] || '').toUpperCase() === ch;
           })
           .map((other) => other.nama.trim())
@@ -331,19 +355,102 @@ export function ShiftView({
       }
     }
 
+    return { parsed, partnersByDate, rosterByDate, partnerDayCount, rosterDayCount, targetDays };
+  };
+
+  const applySelection = (
+    indexStr: string,
+    list: ScanShiftPerson[],
+    targetYear = viewYear,
+    targetMonth0 = viewMonth
+  ) => {
+    setPickedIndex(indexStr);
+    if (indexStr === '') {
+      setPendingApply([]);
+      setPendingPartners({});
+      setPendingRoster({});
+      setPreviewCodes([]);
+      setPreviewRaw([]);
+      setPreviewTargetYM(null);
+      return;
+    }
+    const idxNum = Number(indexStr);
+    const person = list[idxNum];
+    if (!person) return;
+    saveLocal('jaga_nama', person.nama);
+
+    const targetDays = new Date(targetYear, targetMonth0 + 1, 0).getDate();
+    const targetLabel = new Date(targetYear, targetMonth0, 1).toLocaleDateString('id-ID', {
+      month: 'long',
+      year: 'numeric',
+    });
+
+    const codesForPerson: ShiftCode[] = Array.from({ length: targetDays }, (_, dayIdx) => {
+      const ch = (person.kode[dayIdx] || '').toUpperCase();
+      return ch === 'P' || ch === 'S' || ch === 'M' || ch === 'L' ? (ch as ShiftCode) : '';
+    });
+    const rawForPerson: string[] = Array.from({ length: targetDays }, (_, dayIdx) =>
+      String(person.raw?.[dayIdx] || '')
+    );
+
+    const { parsed, partnersByDate, rosterByDate, partnerDayCount, rosterDayCount } =
+      buildPendingForCodes(idxNum, list, codesForPerson, targetYear, targetMonth0);
+
+    setPreviewCodes(codesForPerson);
+    setPreviewRaw(rawForPerson);
+    setPreviewTargetYM({ year: targetYear, month0: targetMonth0 });
     setPendingApply(parsed);
     setPendingPartners(partnersByDate);
     setPendingRoster(rosterByDate);
+
     const warn =
-      person.kode.length !== daysInMonth
+      person.kode.length !== targetDays
         ? ' Perhatian: jumlah hari terbaca tidak pas, periksa kembali tanggalnya.'
         : '';
     const partnerNote =
       rosterDayCount > 0
-        ? ` Daftar jaga Pagi/Siang/Malam terbaca untuk ${rosterDayCount} hari (${partnerDayCount} hari satu shift dengan Anda).`
+        ? ` Daftar jaga terbaca untuk ${rosterDayCount} hari (${partnerDayCount} hari satu shift).`
+        : '';
+    setScanMsg(`Pratinjau ${person.nama} (${targetLabel}): ${parsed.length} hari terisi.${partnerNote}${warn}`);
+  };
+
+  const cyclePreviewDay = (dayIdx: number) => {
+    const idxNum = Number(pickedIndex);
+    if (!Number.isFinite(idxNum) || !scannedPeople[idxNum] || !previewTargetYM) return;
+    const order: ShiftCode[] = ['P', 'S', 'M', 'L', ''];
+    const current = previewCodes[dayIdx] || '';
+    const nextCode = order[(order.indexOf(current) + 1) % order.length];
+    const nextCodes = previewCodes.slice();
+    nextCodes[dayIdx] = nextCode;
+
+    const nextRaw = previewRaw.slice();
+    nextRaw[dayIdx] = '';
+
+    const { parsed, partnersByDate, rosterByDate, partnerDayCount, rosterDayCount } =
+      buildPendingForCodes(
+        idxNum,
+        scannedPeople,
+        nextCodes,
+        previewTargetYM.year,
+        previewTargetYM.month0
+      );
+
+    setPreviewCodes(nextCodes);
+    setPreviewRaw(nextRaw);
+    setPendingApply(parsed);
+    setPendingPartners(partnersByDate);
+    setPendingRoster(rosterByDate);
+
+    const targetLabel = new Date(previewTargetYM.year, previewTargetYM.month0, 1).toLocaleDateString(
+      'id-ID',
+      { month: 'long', year: 'numeric' }
+    );
+    const partnerNote =
+      rosterDayCount > 0
+        ? ` Daftar jaga terbaca untuk ${rosterDayCount} hari (${partnerDayCount} hari satu shift).`
         : '';
     setScanMsg(
-      `Cek dulu (${monthLabel}): ${parsed.map(([k, v]) => `${Number(k.slice(8))}=${v}`).join(', ')}.${partnerNote}${warn}`
+      `Pratinjau ${scannedPeople[idxNum].nama} (${targetLabel}): ${parsed.length} hari terisi.${partnerNote}`
     );
   };
 
@@ -353,45 +460,162 @@ export function ShiftView({
       return;
     }
     setScanning(true);
-    setScanMsg('Membaca tabel jadwal dengan AI… jangan tutup halaman ini.');
+    setScanMsg('Membaca tabel jadwal dengan AI (2 bagian paralel)… jangan tutup halaman ini.');
     setScannedPeople([]);
     setPickedIndex('');
     setPendingApply([]);
     setPendingPartners({});
     setPendingRoster({});
+    setPreviewCodes([]);
+    setPreviewRaw([]);
+    setPreviewTargetYM(null);
+    setDetectedMonthYear(null);
 
     try {
       const { base64, mimeType } = await fileToJpegBase64(selectedFile);
-      const res = await scanShiftPhoto({
+      const basePayload = {
         imageBase64: base64,
         mimeType,
         month: viewMonth + 1,
         year: viewYear,
         daysInMonth,
+      };
+      const [topRes, botRes] = await Promise.allSettled([
+        scanShiftPhoto({ ...basePayload, rowStart: 1, rowEnd: 12 }),
+        scanShiftPhoto({ ...basePayload, rowStart: 13, rowEnd: 99 }),
+      ]);
+
+      const fulfilled = [topRes, botRes]
+        .filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof scanShiftPhoto>>> => r.status === 'fulfilled')
+        .map((r) => r.value);
+
+      if (fulfilled.length === 0) {
+        const firstErr =
+          topRes.status === 'rejected'
+            ? topRes.reason
+            : botRes.status === 'rejected'
+              ? botRes.reason
+              : null;
+        throw firstErr instanceof Error ? firstErr : new Error('Gagal memindai foto jadwal.');
+      }
+
+      const partialWarn =
+        fulfilled.length === 1
+          ? ' Sebagian baris gagal terbaca, periksa apakah ada nama yang kurang.'
+          : '';
+
+      const mergedByKey = new Map<string, ScanShiftPerson>();
+      const countFilled = (k: string) => (k.match(/[PSML]/gi) || []).length;
+      for (const part of fulfilled) {
+        for (const row of part.orang || []) {
+          if (!row?.nama || !/[PSML]/i.test(row.kode || '')) continue;
+          const key = normalizeNameForMatch(row.nama) || row.nama.toLowerCase();
+          const prev = mergedByKey.get(key);
+          if (!prev || countFilled(row.kode) > countFilled(prev.kode)) {
+            mergedByKey.set(key, row);
+          }
+        }
+      }
+
+      const valid = Array.from(mergedByKey.values()).sort((a, b) => {
+        if (a.no && b.no) return a.no - b.no;
+        return 0;
       });
-      const valid = (res.orang || []).filter(
-        (x) => x.nama && /[PSML]/i.test(x.kode || '')
-      );
+
+      const detMonth = fulfilled.find((f) => typeof f.bulan === 'number')?.bulan;
+      const detYear = fulfilled.find((f) => typeof f.tahun === 'number')?.tahun;
+
       if (valid.length === 0) {
         setScanMsg(
           'Tidak ada baris nama yang terbaca. Coba foto yang lebih jelas atau dipotong per bagian.'
         );
       } else {
         setScannedPeople(valid);
+        const hasDetected =
+          typeof detMonth === 'number' &&
+          detMonth >= 1 &&
+          detMonth <= 12 &&
+          typeof detYear === 'number' &&
+          detYear >= 2020 &&
+          detYear <= 2035;
+        const mismatch = hasDetected && (detMonth !== viewMonth + 1 || detYear !== viewYear);
+        if (mismatch) {
+          setDetectedMonthYear({ month: detMonth!, year: detYear! });
+        }
+
         const savedName = loadLocal('jaga_nama', '');
-        const existingIdx = valid.findIndex(
-          (x) => x.nama.toLowerCase() === String(savedName).toLowerCase()
-        );
+        const savedKey = normalizeNameForMatch(String(savedName));
+        const existingIdx = savedKey
+          ? valid.findIndex((x) => normalizeNameForMatch(x.nama) === savedKey)
+          : -1;
         if (existingIdx >= 0) {
-          applySelection(String(existingIdx), valid);
+          applySelection(
+            String(existingIdx),
+            valid,
+            mismatch ? detYear! : viewYear,
+            mismatch ? detMonth! - 1 : viewMonth
+          );
+          if (partialWarn) {
+            setScanMsg((prev) => `${prev}${partialWarn}`);
+          }
         } else {
-          setScanMsg(`${valid.length} nama terbaca untuk ${monthLabel}. Pilih nama Anda.`);
+          setScanMsg(`${valid.length} nama terbaca. Pilih nama Anda.${partialWarn}`);
         }
       }
     } catch (err) {
       setScanMsg(err instanceof Error ? err.message : 'Gagal memindai foto jadwal.');
     } finally {
       setScanning(false);
+    }
+  };
+
+  const handleSwitchToDetectedMonth = () => {
+    if (!detectedMonthYear) return;
+    const nextYear = detectedMonthYear.year;
+    const nextMonth0 = detectedMonthYear.month - 1;
+    setViewYear(nextYear);
+    setViewMonth(nextMonth0);
+    setDetectedMonthYear(null);
+    if (pickedIndex !== '' && scannedPeople.length > 0) {
+      const idxNum = Number(pickedIndex);
+      if (previewCodes.length > 0 && Number.isFinite(idxNum)) {
+        const targetDays = new Date(nextYear, nextMonth0 + 1, 0).getDate();
+        const alignedCodes: ShiftCode[] = Array.from({ length: targetDays }, (_, i) => {
+          if (i < previewCodes.length) return previewCodes[i];
+          const ch = (scannedPeople[idxNum]?.kode[i] || '').toUpperCase();
+          return ch === 'P' || ch === 'S' || ch === 'M' || ch === 'L' ? (ch as ShiftCode) : '';
+        });
+        const alignedRaw = Array.from({ length: targetDays }, (_, i) =>
+          i < previewRaw.length ? previewRaw[i] : String(scannedPeople[idxNum]?.raw?.[i] || '')
+        );
+        const { parsed, partnersByDate, rosterByDate, partnerDayCount, rosterDayCount } =
+          buildPendingForCodes(idxNum, scannedPeople, alignedCodes, nextYear, nextMonth0);
+        setPreviewCodes(alignedCodes);
+        setPreviewRaw(alignedRaw);
+        setPreviewTargetYM({ year: nextYear, month0: nextMonth0 });
+        setPendingApply(parsed);
+        setPendingPartners(partnersByDate);
+        setPendingRoster(rosterByDate);
+        const nextLabel = new Date(nextYear, nextMonth0, 1).toLocaleDateString('id-ID', {
+          month: 'long',
+          year: 'numeric',
+        });
+        const partnerNote =
+          rosterDayCount > 0
+            ? ` Daftar jaga terbaca untuk ${rosterDayCount} hari (${partnerDayCount} hari satu shift).`
+            : '';
+        setScanMsg(
+          `Pratinjau ${scannedPeople[idxNum].nama} (${nextLabel}): ${parsed.length} hari terisi.${partnerNote}`
+        );
+      } else {
+        applySelection(pickedIndex, scannedPeople, nextYear, nextMonth0);
+      }
+    } else {
+      const nextLabel = new Date(nextYear, nextMonth0, 1).toLocaleDateString('id-ID', {
+        month: 'long',
+        year: 'numeric',
+      });
+      setScanMsg(`${scannedPeople.length} nama terbaca untuk ${nextLabel}. Pilih nama Anda.`);
     }
   };
 
@@ -982,6 +1206,7 @@ export function ShiftView({
               className="hidden"
               onChange={(e) => {
                 setSelectedFile(e.target.files?.[0] || null);
+                setDetectedMonthYear(null);
                 setScanMsg('');
               }}
             />
@@ -995,6 +1220,28 @@ export function ShiftView({
           >
             {scanning ? 'Memindai...' : 'Pindai Foto'}
           </button>
+
+          {detectedMonthYear && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-[var(--ink)]">
+              <span>
+                Foto terbaca untuk bulan{' '}
+                <strong className="capitalize">
+                  {new Date(detectedMonthYear.year, detectedMonthYear.month - 1, 1).toLocaleDateString(
+                    'id-ID',
+                    { month: 'long', year: 'numeric' }
+                  )}
+                </strong>
+                .
+              </span>
+              <button
+                type="button"
+                onClick={handleSwitchToDetectedMonth}
+                className="min-h-[34px] rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                Pindah Bulan
+              </button>
+            </div>
+          )}
 
           {scanMsg && (
             <p className="rounded-xl bg-[var(--surface-soft)] p-3 text-xs leading-relaxed text-[var(--ink)]">
@@ -1022,6 +1269,45 @@ export function ShiftView({
             </div>
           )}
 
+          {previewCodes.length > 0 && pickedIndex !== '' && (
+            <div className="space-y-2 rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[var(--muted)]">
+                  Cek & ketuk tanggal untuk koreksi cepat
+                </span>
+                <span className="text-[10px] text-[var(--muted)]">
+                  P → S → M → L → kosong
+                </span>
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {previewCodes.map((code, idx) => {
+                  const tag = previewRaw[idx];
+                  return (
+                    <button
+                      key={`pv-${idx}`}
+                      type="button"
+                      onClick={() => cyclePreviewDay(idx)}
+                      title={`Tanggal ${idx + 1}: ${code || 'kosong'}${tag ? ` (asli: ${tag})` : ''} — ketuk untuk ubah`}
+                      className={`relative flex min-h-[42px] flex-col items-center justify-center rounded-lg border border-black/5 px-0.5 py-1 transition-transform active:scale-95 ${SHIFT_CELL_CLASS[code]}`}
+                    >
+                      <span className="text-[9px] font-medium leading-none opacity-75">
+                        {idx + 1}
+                      </span>
+                      <span className="mt-0.5 text-xs font-bold leading-none">
+                        {code || '–'}
+                      </span>
+                      {tag && (
+                        <span className="mt-0.5 text-[8px] font-semibold leading-none opacity-80">
+                          {tag}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {pendingApply.length > 0 && (
             <button
               type="button"
@@ -1030,6 +1316,9 @@ export function ShiftView({
                 setPendingApply([]);
                 setPendingPartners({});
                 setPendingRoster({});
+                setPreviewCodes([]);
+                setPreviewRaw([]);
+                setPreviewTargetYM(null);
                 setScanMsg('Jadwal shift dan daftar petugas Pagi/Siang/Malam berhasil diisi.');
               }}
               className="min-h-[44px] w-full rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"

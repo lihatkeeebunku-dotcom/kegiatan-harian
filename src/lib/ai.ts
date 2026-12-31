@@ -9,7 +9,12 @@ import type {
   WorkoutExercise,
 } from '../types';
 
-async function postJson<T>(url: string, body: unknown, timeoutMs = 28_000): Promise<T> {
+async function postJson<T>(
+  url: string,
+  body: unknown,
+  timeoutMs = 28_000,
+  timeoutMessage = 'Koneksi ke pelatih AI terlalu lama. Silakan coba lagi.'
+): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
@@ -22,7 +27,7 @@ async function postJson<T>(url: string, body: unknown, timeoutMs = 28_000): Prom
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Koneksi ke pelatih AI terlalu lama. Silakan coba lagi.');
+      throw new Error(timeoutMessage);
     }
     throw new Error('Tidak dapat terhubung ke server AI. Periksa jaringan Anda.');
   } finally {
@@ -72,14 +77,34 @@ export async function generateAutoReminders(payload: {
   );
 }
 
+export interface ScanShiftPerson {
+  no?: number;
+  nama: string;
+  kode: string;
+  raw?: string[];
+}
+
+export interface ScanShiftResponse {
+  orang: ScanShiftPerson[];
+  bulan?: number;
+  tahun?: number;
+}
+
 export async function scanShiftPhoto(payload: {
   imageBase64: string;
   mimeType: string;
   month: number;
   year: number;
   daysInMonth: number;
-}): Promise<{ orang: Array<{ nama: string; kode: string }> }> {
-  return postJson<{ orang: Array<{ nama: string; kode: string }> }>('/api/ai/scan-shift', payload);
+  rowStart?: number;
+  rowEnd?: number;
+}): Promise<ScanShiftResponse> {
+  return postJson<ScanShiftResponse>(
+    '/api/ai/scan-shift',
+    payload,
+    30_000,
+    'Pemindaian foto terlalu lama. Coba potong foto agar lebih fokus atau coba lagi.'
+  );
 }
 
 export async function sendTrainerChat(payload: {
