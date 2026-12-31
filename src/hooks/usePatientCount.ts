@@ -188,7 +188,7 @@ export function usePatientCount(dateIso: string, sheetId?: string) {
   };
 }
 
-const MONTH_CACHE_PREFIX = 'jaga_patient_month_v1_';
+const MONTH_CACHE_PREFIX = 'jaga_patient_month_v2_';
 const MONTH_CACHE_TTL = 5 * 60 * 1000;
 const PAST_MONTH_CACHE_TTL = 6 * 60 * 60 * 1000;
 
@@ -198,6 +198,8 @@ export interface MonthlyPatientCountData {
   dailySumCount: number;
   daysWithTabs: number;
   daysWithPatients: number;
+  bedCapacity: number;
+  borPercent: number;
   latestDateKey?: string;
   updatedAt: string;
   notFound?: boolean;
@@ -242,6 +244,42 @@ function writeCachedMonth(sheetId: string, monthKey: string, data: MonthlyPatien
   }
 }
 
+function normalizeMonthPayload(
+  json: Partial<MonthlyPatientCountData> & { month: string; updatedAt?: string }
+): MonthlyPatientCountData {
+  const dailySumCount = Number(json.dailySumCount) || 0;
+  const daysWithPatients = Number(json.daysWithPatients) || 0;
+  const bedCapacity = Number(json.bedCapacity) > 0 ? Number(json.bedCapacity) : 10;
+  const borPercent =
+    typeof json.borPercent === 'number'
+      ? json.borPercent
+      : bedCapacity * daysWithPatients > 0
+        ? Math.round((dailySumCount / (bedCapacity * daysWithPatients)) * 1000) / 10
+        : 0;
+  return {
+    month: json.month,
+    actualPatientCount: Number(json.actualPatientCount) || 0,
+    dailySumCount,
+    daysWithTabs: Number(json.daysWithTabs) || 0,
+    daysWithPatients,
+    bedCapacity,
+    borPercent,
+    latestDateKey: typeof json.latestDateKey === 'string' ? json.latestDateKey : undefined,
+    updatedAt: json.updatedAt || new Date().toISOString(),
+    notFound: json.notFound,
+  };
+}
+
+function isCachedMonthFresh(entry: CachedMonthEntry, monthKey: string, currentMonthKey: string): boolean {
+  const isPastMonth = monthKey < currentMonthKey;
+  const ttl = entry.data.notFound
+    ? NOT_FOUND_CACHE_TTL
+    : isPastMonth
+      ? PAST_MONTH_CACHE_TTL
+      : MONTH_CACHE_TTL;
+  return Date.now() - entry.savedAt < ttl;
+}
+
 export function useMonthlyPatientCount(monthKey: string, sheetId?: string) {
   const activeSheetId = sheetId !== undefined ? sheetId : loadHandoverSheetId();
   const [data, setData] = useState<MonthlyPatientCountData | null>(() => {
@@ -262,16 +300,10 @@ export function useMonthlyPatientCount(monthKey: string, sheetId?: string) {
 
     const cached = readCachedMonth(activeSheetId, monthKey);
     const currentMonthKey = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
-    const isPastMonth = monthKey < currentMonthKey;
     let cacheFresh = false;
     if (cached) {
       setData(cached.data);
-      const ttl = cached.data.notFound
-        ? NOT_FOUND_CACHE_TTL
-        : isPastMonth
-          ? PAST_MONTH_CACHE_TTL
-          : MONTH_CACHE_TTL;
-      cacheFresh = Date.now() - cached.savedAt < ttl;
+      cacheFresh = isCachedMonthFresh(cached, monthKey, currentMonthKey);
     } else {
       setData(null);
     }
@@ -294,16 +326,7 @@ export function useMonthlyPatientCount(monthKey: string, sheetId?: string) {
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Fetch failed'))))
       .then((json: MonthlyPatientCountData & { ok?: boolean }) => {
         if (!active || !json?.ok) return;
-        const clean: MonthlyPatientCountData = {
-          month: json.month,
-          actualPatientCount: Number(json.actualPatientCount) || 0,
-          dailySumCount: Number(json.dailySumCount) || 0,
-          daysWithTabs: Number(json.daysWithTabs) || 0,
-          daysWithPatients: Number(json.daysWithPatients) || 0,
-          latestDateKey: typeof json.latestDateKey === 'string' ? json.latestDateKey : undefined,
-          updatedAt: json.updatedAt,
-          notFound: json.notFound,
-        };
+        const clean = normalizeMonthPayload(json);
         setData(clean);
         setError(false);
         setLoading(false);
@@ -326,6 +349,116 @@ export function useMonthlyPatientCount(monthKey: string, sheetId?: string) {
     data,
     loading,
     error,
+    enabled: Boolean(activeSheetId),
+    reload: () => setReloadTick((t) => t + 1),
+  };
+}
+
+export function useMultiMonthPatientCounts(monthKeys: string[], sheetId?: string) {
+  const activeSheetId = sheetId !== undefined ? sheetId : loadHandoverSheetId();
+  const keysSignature = monthKeys.join(',');
+
+  const [byMonth, setByMonth] = useState<Record<string, MonthlyPatientCountData>>(() => {
+    const initial: Record<string, MonthlyPatientCountData> = {};
+    if (!activeSheetId) return initial;
+    for (const mk of monthKeys) {
+      const hit = readCachedMonth(activeSheetId, mk);
+      if (hit) initial[mk] = hit.data;
+    }
+    return initial;
+  });
+  const [loadingCount, setLoadingCount] = useState(0);
+  const [errorCount, setErrorCount] = useState(0);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    if (!activeSheetId || monthKeys.length === 0) {
+      setByMonth({});
+      setLoadingCount(0);
+      setErrorCount(0);
+      return;
+    }
+
+    const currentMonthKey = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
+    const hydrated: Record<string, MonthlyPatientCountData> = {};
+    const toFetch: string[] = [];
+
+    for (const mk of monthKeys) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mk)) continue;
+      // Don't waste network requests on future months that cannot have handover sheets yet
+      const cached = readCachedMonth(activeSheetId, mk);
+      if (cached) {
+        hydrated[mk] = cached.data;
+      }
+      if (mk > currentMonthKey) continue;
+      if (reloadTick > 0 || !cached || !isCachedMonthFresh(cached, mk, currentMonthKey)) {
+        toFetch.push(mk);
+      }
+    }
+
+    setByMonth((prev) => ({ ...prev, ...hydrated }));
+    setErrorCount(0);
+
+    if (toFetch.length === 0) {
+      setLoadingCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    // Fetch newest months first so the active/current month appears earliest
+    const ordered = [...toFetch].reverse();
+    setLoadingCount(ordered.length);
+
+    const runQueue = async () => {
+      const CONCURRENCY = 2;
+      let cursor = 0;
+
+      const worker = async () => {
+        while (!cancelled && cursor < ordered.length) {
+          const mk = ordered[cursor++];
+          const force = reloadTick > 0 ? '&force=1' : '';
+          try {
+            const res = await fetch(
+              `/api/patient-count?month=${encodeURIComponent(mk)}&sheetId=${encodeURIComponent(activeSheetId)}${force}`,
+              { signal: controller.signal }
+            );
+            if (!res.ok) throw new Error('Fetch failed');
+            const json = (await res.json()) as MonthlyPatientCountData & { ok?: boolean };
+            if (!cancelled && json?.ok) {
+              const clean = normalizeMonthPayload(json);
+              writeCachedMonth(activeSheetId, mk, clean);
+              setByMonth((prev) => ({ ...prev, [mk]: clean }));
+            }
+          } catch (err: unknown) {
+            if (cancelled) return;
+            if (err instanceof DOMException && err.name === 'AbortError') return;
+            setErrorCount((c) => c + 1);
+          } finally {
+            if (!cancelled) {
+              setLoadingCount((c) => Math.max(0, c - 1));
+            }
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, ordered.length) }, worker));
+    };
+
+    void runQueue();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keysSignature, activeSheetId, reloadTick]);
+
+  return {
+    byMonth,
+    loading: loadingCount > 0,
+    loadingCount,
+    errorCount,
     enabled: Boolean(activeSheetId),
     reload: () => setReloadTick((t) => t + 1),
   };

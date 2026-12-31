@@ -52,6 +52,8 @@ export interface MonthlyPatientCountResult {
   dailySumCount: number;
   daysWithTabs: number;
   daysWithPatients: number;
+  bedCapacity: number;
+  borPercent: number;
   latestDateKey?: string;
   updatedAt: string;
   notFound?: boolean;
@@ -75,7 +77,7 @@ const PAST_MONTH_CACHE_TTL_MS = 6 * 60 * 60_000;
 const NOT_FOUND_CACHE_TTL_MS = 45_000;
 const EDIT_TIMEOUT_MS = 4_500;
 const UPSTREAM_TIMEOUT_MS = 9_000;
-const GVIZ_TIMEOUT_MS = 6_000;
+const GVIZ_TIMEOUT_MS = 4_000;
 
 const sheetTabsCache = new Map<string, { fetchedAt: number; tabs: SheetTab[] }>();
 const patientCountCache = new Map<string, { fetchedAt: number; payload: PatientCountResult }>();
@@ -723,20 +725,31 @@ function collectMonthTabs(tabs: SheetTab[], monthKey: string): Array<{ gid: stri
     .map(([dateKey, gid]) => ({ dateKey, gid }));
 }
 
-async function fetchTabPatientHashes(sheetId: string, gid: string): Promise<string[]> {
+async function fetchTabPatientHashes(
+  sheetId: string,
+  gid: string
+): Promise<{ ok: boolean; hashes: string[]; slots: number }> {
   const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${encodeURIComponent(gid)}&range=A1:F60`;
   const resp = await fetch(url, {
     headers: { 'User-Agent': 'Mozilla/5.0' },
     signal: AbortSignal.timeout(GVIZ_TIMEOUT_MS),
   });
-  if (!resp.ok) return [];
+  if (!resp.ok) return { ok: false, hashes: [], slots: 0 };
+
+  const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+  const bodyText = await resp.text();
+  if (ctype.includes('text/html') || bodyText.trimStart().startsWith('<!')) {
+    return { ok: false, hashes: [], slots: 0 };
+  }
 
   // Strictly parse in memory and discard ALL raw text immediately — only one-way hashes stay in RAM
-  const rows = parseCsvGrid(await resp.text());
+  const rows = parseCsvGrid(bodyText);
   const dayHashes = new Set<string>();
+  let slots = 0;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const sh = (r[5] || '').trim().toUpperCase();
+    if (sh === 'PAGI') slots++;
     if (sh !== 'PAGI' && sh !== 'SORE' && sh !== 'MALAM') continue;
     const cell = (r[2] || '').trim();
     if (!isRealPatientEntry(cell)) continue;
@@ -744,7 +757,7 @@ async function fetchTabPatientHashes(sheetId: string, gid: string): Promise<stri
     if (normalized.length < 2) continue;
     dayHashes.add(hashNormalizedName(normalized));
   }
-  return Array.from(dayHashes);
+  return { ok: true, hashes: Array.from(dayHashes), slots };
 }
 
 export async function getMonthlyPatientCountSummary(params: {
@@ -812,6 +825,8 @@ export async function getMonthlyPatientCountSummary(params: {
         dailySumCount: 0,
         daysWithTabs: 0,
         daysWithPatients: 0,
+        bedCapacity: 10,
+        borPercent: 0,
         updatedAt: new Date().toISOString(),
         notFound: true,
       };
@@ -820,23 +835,77 @@ export async function getMonthlyPatientCountSummary(params: {
     }
 
     const uniquePatients = new Set<string>();
+    const slotCounts = new Map<number, number>();
     let dailySumCount = 0;
     let daysWithPatients = 0;
-    const BATCH_SIZE = 12;
+    const failedTabs: Array<{ gid: string; dateKey: string }> = [];
 
+    const ingestTabResult = (res: { ok: boolean; hashes: string[]; slots: number }) => {
+      if (res.slots > 0) {
+        slotCounts.set(res.slots, (slotCounts.get(res.slots) || 0) + 1);
+      }
+      if (res.hashes.length > 0) {
+        daysWithPatients++;
+        dailySumCount += res.hashes.length;
+        for (const h of res.hashes) uniquePatients.add(h);
+      }
+    };
+
+    const BATCH_SIZE = 8;
     for (let i = 0; i < monthTabs.length; i += BATCH_SIZE) {
       const batch = monthTabs.slice(i, i + BATCH_SIZE);
       const results = await Promise.all(
-        batch.map((t) => fetchTabPatientHashes(rawSheetId, t.gid).catch(() => [] as string[]))
+        batch.map((t) =>
+          fetchTabPatientHashes(rawSheetId, t.gid).catch(() => ({
+            ok: false,
+            hashes: [] as string[],
+            slots: 0,
+          }))
+        )
       );
-      for (const hashes of results) {
-        if (hashes.length > 0) {
-          daysWithPatients++;
-          dailySumCount += hashes.length;
-          for (const h of hashes) uniquePatients.add(h);
+      for (let j = 0; j < results.length; j++) {
+        if (results[j].ok) ingestTabResult(results[j]);
+        else failedTabs.push(batch[j]);
+      }
+    }
+
+    // Retry any transient failed tabs once gently (only if time budget permits / reasonable count)
+    let unresolvedCount = 0;
+    if (failedTabs.length > 0) {
+      const RETRY_BATCH = 4;
+      for (let i = 0; i < failedTabs.length; i += RETRY_BATCH) {
+        const batch = failedTabs.slice(i, i + RETRY_BATCH);
+        const results = await Promise.all(
+          batch.map((t) =>
+            fetchTabPatientHashes(rawSheetId, t.gid).catch(() => ({
+              ok: false,
+              hashes: [] as string[],
+              slots: 0,
+            }))
+          )
+        );
+        for (const res of results) {
+          if (res.ok) ingestTabResult(res);
+          else unresolvedCount++;
         }
       }
     }
+
+    if (unresolvedCount > Math.floor(monthTabs.length * 0.25)) {
+      return { status: 502, body: { error: 'Sebagian tab operan sedang lambat diakses. Coba lagi.' } };
+    }
+
+    // Use the most common PAGI slot count across tabs as detected bed capacity (fallback 10)
+    let bedCapacity = 10;
+    let bestFreq = 0;
+    for (const [slotVal, freq] of slotCounts.entries()) {
+      if (freq > bestFreq || (freq === bestFreq && slotVal > bedCapacity)) {
+        bestFreq = freq;
+        bedCapacity = slotVal;
+      }
+    }
+    const denom = bedCapacity * daysWithPatients;
+    const borPercent = denom > 0 ? Math.round((dailySumCount / denom) * 1000) / 10 : 0;
 
     const payload: MonthlyPatientCountResult = {
       ok: true,
@@ -845,10 +914,14 @@ export async function getMonthlyPatientCountSummary(params: {
       dailySumCount,
       daysWithTabs: monthTabs.length,
       daysWithPatients,
+      bedCapacity,
+      borPercent,
       latestDateKey: monthTabs[monthTabs.length - 1]?.dateKey,
       updatedAt: new Date().toISOString(),
     };
-    monthlyCountCache.set(cacheKey, { fetchedAt: Date.now(), payload });
+    if (unresolvedCount === 0) {
+      monthlyCountCache.set(cacheKey, { fetchedAt: Date.now(), payload });
+    }
     return { status: 200, body: payload };
   })().finally(() => {
     inFlightMonthCounts.delete(cacheKey);

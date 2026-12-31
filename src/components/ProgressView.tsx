@@ -10,6 +10,7 @@ import {
 import type { FinanceExpensesState } from '../hooks/useFinanceExpenses';
 import { isFoodExpense } from '../lib/finance';
 import { MonthlyShiftChartCard } from './MonthlyShiftChartCard';
+import { MonthlyPatientBorChartCard } from './MonthlyPatientBorChartCard';
 
 const SHIFT_ORDER: Array<Exclude<ShiftCode, ''>> = ['P', 'S', 'M', 'L'];
 const SHIFT_BAR_COLORS: Record<Exclude<ShiftCode, ''>, string> = {
@@ -259,6 +260,14 @@ export function ProgressView({
 
       {/* Grafik Rekap Shift Pagi, Siang, Malam per Bulan */}
       <MonthlyShiftChartCard
+        todayIso={todayIso}
+        shifts={shifts}
+        selectedMonth={statsMonth}
+        onSelectMonth={setStatsMonth}
+      />
+
+      {/* Grafik Pasien Aktual & Estimasi BOR per Bulan */}
+      <MonthlyPatientBorChartCard
         todayIso={todayIso}
         shifts={shifts}
         selectedMonth={statsMonth}
