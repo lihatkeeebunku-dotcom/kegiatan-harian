@@ -27,6 +27,7 @@ import type {
   ShiftHoursMap,
   WidgetConfig,
 } from '../types';
+import type { DayShiftRoster, ShiftRosterMap } from './storage';
 
 function createPersistentDb(): Firestore {
   try {
@@ -119,6 +120,7 @@ export interface CloudUserState {
   prayerAlerts?: PrayerAlertConfig;
   shifts?: Record<string, ShiftCode>;
   shiftPartners?: Record<string, string[]>;
+  shiftRoster?: ShiftRosterMap;
   workoutDoneMap?: Record<string, boolean>;
   widgets?: WidgetConfig[];
   compactWidgets?: boolean;
@@ -257,6 +259,29 @@ function serializeUserStatePayload(
     }
     payload.shiftPartners = cleanPartners;
   }
+  if (state.shiftRoster) {
+    const trimmed = trimMap(state.shiftRoster, 365);
+    const cleanRoster: ShiftRosterMap = {};
+    const sanitizeList = (arr: unknown): string[] =>
+      Array.isArray(arr)
+        ? arr
+            .map((n) => String(n || '').trim().slice(0, 60))
+            .filter(Boolean)
+            .slice(0, 25)
+        : [];
+    for (const [k, entry] of Object.entries(trimmed)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const day: DayShiftRoster = {
+        P: sanitizeList(entry.P),
+        S: sanitizeList(entry.S),
+        M: sanitizeList(entry.M),
+      };
+      if (day.P.length > 0 || day.S.length > 0 || day.M.length > 0) {
+        cleanRoster[k] = day;
+      }
+    }
+    payload.shiftRoster = cleanRoster;
+  }
   if (state.workoutDoneMap) {
     payload.workoutDoneMap = trimMap(state.workoutDoneMap, 1500);
   }
@@ -296,6 +321,7 @@ export function subscribeUserState(
           prayerAlerts: raw.prayerAlerts as PrayerAlertConfig | undefined,
           shifts: raw.shifts as Record<string, ShiftCode> | undefined,
           shiftPartners: raw.shiftPartners as Record<string, string[]> | undefined,
+          shiftRoster: raw.shiftRoster as ShiftRosterMap | undefined,
           workoutDoneMap: raw.workoutDoneMap as Record<string, boolean> | undefined,
           widgets: raw.widgets as WidgetConfig[] | undefined,
           compactWidgets:

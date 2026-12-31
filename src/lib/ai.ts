@@ -103,7 +103,7 @@ export async function scanShiftPhoto(payload: {
   return postJson<ScanShiftResponse>(
     '/api/ai/scan-shift',
     payload,
-    payload.mode === 'fast' ? 28_000 : 55_000,
+    payload.mode === 'fast' ? 28_000 : 58_000,
     'Pemindaian foto terlalu lama. Coba gunakan mode Cepat atau potong foto agar lebih fokus.'
   );
 }

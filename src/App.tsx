@@ -347,6 +347,14 @@ export default function App() {
               'jaga_shift_partners'
             );
           }
+          if (data.shiftRoster) {
+            applyIfChanged(
+              'shiftRoster',
+              data.shiftRoster,
+              setShiftRoster,
+              'jaga_shift_roster_v1'
+            );
+          }
           if (data.workoutDoneMap) {
             applyIfChanged('workoutDoneMap', data.workoutDoneMap, setWorkoutDoneMap, 'done');
           }
@@ -411,6 +419,7 @@ export default function App() {
           prayerAlerts,
           shifts,
           shiftPartners,
+          shiftRoster,
           workoutDoneMap,
           widgets,
           compactWidgets,
@@ -768,7 +777,36 @@ export default function App() {
     if (!next) delete updated[key];
     setShifts(updated);
     saveLocal('shifts', updated);
-    scheduleUserStateSave({ shifts: updated });
+
+    const patch: CloudUserState = { shifts: updated };
+    // Keep shiftPartners aligned with the newly selected shift code (avoid stale partners from old shift)
+    if (shiftPartners[key] || shiftRoster[key]) {
+      const updatedPartners = { ...shiftPartners };
+      if (next === 'P' || next === 'S' || next === 'M') {
+        const dayNames = shiftRoster[key]?.[next] || [];
+        if (dayNames.length > 0) {
+          const myNorm = String(loadLocal('jaga_nama', '') || '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '');
+          const colleagues = myNorm
+            ? dayNames.filter((n) => n.toLowerCase().replace(/[^a-z0-9]/g, '') !== myNorm)
+            : dayNames;
+          if (colleagues.length > 0) {
+            updatedPartners[key] = colleagues.slice(0, 20);
+          } else {
+            delete updatedPartners[key];
+          }
+        } else {
+          delete updatedPartners[key];
+        }
+      } else {
+        delete updatedPartners[key];
+      }
+      setShiftPartners(updatedPartners);
+      saveLocal('jaga_shift_partners', updatedPartners);
+      patch.shiftPartners = updatedPartners;
+    }
+    scheduleUserStateSave(patch);
   };
 
   const handleChangeShiftPartners = (key: string, partners: string[]) => {
@@ -797,8 +835,17 @@ export default function App() {
     saveLocal('shifts', updated);
 
     const patch: CloudUserState = { shifts: updated };
-    if (partnersMap && Object.keys(partnersMap).length > 0) {
+    if (partnersMap !== undefined) {
       const updatedPartners = { ...shiftPartners };
+      // Clear stale partner lists on every date being replaced by this scan
+      for (const [k] of entries) {
+        const list = partnersMap[k];
+        if (Array.isArray(list) && list.length > 0) {
+          updatedPartners[k] = list.slice(0, 20);
+        } else {
+          delete updatedPartners[k];
+        }
+      }
       for (const [k, list] of Object.entries(partnersMap)) {
         if (Array.isArray(list) && list.length > 0) {
           updatedPartners[k] = list.slice(0, 20);
@@ -808,13 +855,24 @@ export default function App() {
       saveLocal('jaga_shift_partners', updatedPartners);
       patch.shiftPartners = updatedPartners;
     }
-    if (rosterMap && Object.keys(rosterMap).length > 0) {
+    if (rosterMap !== undefined) {
       const updatedRoster: ShiftRosterMap = { ...shiftRoster };
+      for (const [k] of entries) {
+        const day = rosterMap[k];
+        if (day && (day.P.length > 0 || day.S.length > 0 || day.M.length > 0)) {
+          updatedRoster[k] = day;
+        } else {
+          delete updatedRoster[k];
+        }
+      }
       for (const [k, day] of Object.entries(rosterMap)) {
-        updatedRoster[k] = day;
+        if (day && (day.P.length > 0 || day.S.length > 0 || day.M.length > 0)) {
+          updatedRoster[k] = day;
+        }
       }
       setShiftRoster(updatedRoster);
       saveShiftRoster(updatedRoster);
+      patch.shiftRoster = updatedRoster;
     }
     scheduleUserStateSave(patch);
     pushToast(
@@ -1204,6 +1262,7 @@ export default function App() {
               onUpdateShiftRoster={(next) => {
                 setShiftRoster(next);
                 saveShiftRoster(next);
+                scheduleUserStateSave({ shiftRoster: next });
               }}
               onApplyBatchShifts={handleApplyBatchShifts}
               tasks={tasks}

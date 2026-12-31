@@ -175,6 +175,7 @@ export function ShiftView({
   const savedMyNameLower = String(loadLocal('jaga_nama', '') || '')
     .trim()
     .toLowerCase();
+  const savedMyNameNorm = normalizeNameForMatch(savedMyNameLower);
 
   // Unique colleagues present in the visible month's roster / partner map
   const monthColleagues = useMemo(() => {
@@ -187,16 +188,16 @@ export function ShiftView({
       for (const s of ['P', 'S', 'M'] as const) {
         for (const nm of roster[s]) {
           const clean = nm.trim();
-          const low = clean.toLowerCase();
-          if (!clean || low === savedMyNameLower || seenDay.has(low)) continue;
-          seenDay.add(low);
-          const cur = counts.get(low);
-          counts.set(low, { name: cur?.name || clean, total: (cur?.total || 0) + 1 });
+          const norm = normalizeNameForMatch(clean);
+          if (!clean || !norm || norm === savedMyNameNorm || seenDay.has(norm)) continue;
+          seenDay.add(norm);
+          const cur = counts.get(norm);
+          counts.set(norm, { name: cur?.name || clean, total: (cur?.total || 0) + 1 });
         }
       }
     }
     return Array.from(counts.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  }, [daysInMonth, viewYear, viewMonth, shifts, shiftRoster, shiftPartners, savedMyNameLower]);
+  }, [daysInMonth, viewYear, viewMonth, shifts, shiftRoster, shiftPartners, savedMyNameNorm]);
 
   const queryNorm = colleagueQuery.trim().toLowerCase();
   const colleagueMatchInfo = useMemo(() => {
@@ -313,7 +314,7 @@ export function ShiftView({
     let rosterDayCount = 0;
 
     const myName = person?.nama.trim() || '';
-    const myNameLow = myName.toLowerCase();
+    const myNameNorm = normalizeNameForMatch(myName);
 
     for (let dayIdx = 0; dayIdx < targetDays; dayIdx++) {
       const key = dateKey(targetYear, targetMonth0, dayIdx + 1);
@@ -325,11 +326,11 @@ export function ShiftView({
         const otherCode =
           oIdx === idxNum ? ch : ((other.kode[dayIdx] || '').toUpperCase() as ShiftCode);
         const nm = other.nama.trim();
-        if (!nm) return;
+        const nmNorm = normalizeNameForMatch(nm);
+        if (!nm || !nmNorm) return;
         if (otherCode === 'P' || otherCode === 'S' || otherCode === 'M') {
-          const low = nm.toLowerCase();
-          if (!seenByShift[otherCode].has(low)) {
-            seenByShift[otherCode].add(low);
+          if (!seenByShift[otherCode].has(nmNorm)) {
+            seenByShift[otherCode].add(nmNorm);
             dayRoster[otherCode].push(nm);
           }
         }
@@ -343,14 +344,20 @@ export function ShiftView({
       parsed.push([key, ch]);
 
       if (ch === 'P' || ch === 'S' || ch === 'M') {
-        const colleagues = list
-          .filter((other, oIdx) => {
-            if (oIdx === idxNum) return false;
-            if (myNameLow && other.nama.trim().toLowerCase() === myNameLow) return false;
-            return (other.kode[dayIdx] || '').toUpperCase() === ch;
-          })
-          .map((other) => other.nama.trim())
-          .filter(Boolean);
+        const seenPartners = new Set<string>();
+        const colleagues: string[] = [];
+        list.forEach((other, oIdx) => {
+          if (oIdx === idxNum) return;
+          const nm = other.nama.trim();
+          const nmNorm = normalizeNameForMatch(nm);
+          if (!nm || !nmNorm) return;
+          if (myNameNorm && nmNorm === myNameNorm) return;
+          if ((other.kode[dayIdx] || '').toUpperCase() !== ch) return;
+          if (!seenPartners.has(nmNorm)) {
+            seenPartners.add(nmNorm);
+            colleagues.push(nm);
+          }
+        });
         if (colleagues.length > 0) {
           partnersByDate[key] = colleagues;
           partnerDayCount++;
@@ -625,8 +632,8 @@ export function ShiftView({
     onUpdateShiftRoster(nextRoster);
 
     if (selectedCode === touchedShift) {
-      const colleagues = savedMyNameLower
-        ? nextDay[touchedShift].filter((n) => n.toLowerCase() !== savedMyNameLower)
+      const colleagues = savedMyNameNorm
+        ? nextDay[touchedShift].filter((n) => normalizeNameForMatch(n) !== savedMyNameNorm)
         : nextDay[touchedShift];
       onChangeShiftPartners(selectedDate, colleagues.slice(0, 20));
     }
@@ -1105,7 +1112,8 @@ export function ShiftView({
                           <ul className="space-y-1">
                             {list.map((name) => {
                               const isSelf =
-                                savedMyNameLower !== '' && name.toLowerCase() === savedMyNameLower;
+                                savedMyNameNorm !== '' &&
+                                normalizeNameForMatch(name) === savedMyNameNorm;
                               return (
                                 <li
                                   key={name}
@@ -1311,6 +1319,34 @@ export function ShiftView({
                   );
                 })}
               </div>
+              {previewTargetYM && Object.keys(pendingPartners).length > 0 && (
+                <details className="pt-1">
+                  <summary className="cursor-pointer text-[11px] font-semibold text-[var(--accent)]">
+                    Lihat partner satu shift ({Object.keys(pendingPartners).length} hari)
+                  </summary>
+                  <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1 text-[11px]">
+                    {previewCodes.map((code, idx) => {
+                      if (code !== 'P' && code !== 'S' && code !== 'M') return null;
+                      const key = dateKey(previewTargetYM.year, previewTargetYM.month0, idx + 1);
+                      const mates = pendingPartners[key];
+                      if (!mates || mates.length === 0) return null;
+                      return (
+                        <div
+                          key={`pm-${key}`}
+                          className="flex items-start gap-2 rounded-lg bg-[var(--surface-soft)] px-2 py-1"
+                        >
+                          <span className="shrink-0 font-mono font-bold text-[var(--ink)]">
+                            {idx + 1} ({code})
+                          </span>
+                          <span className="min-w-0 flex-1 text-[var(--muted)]">
+                            {mates.join(', ')}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </details>
+              )}
             </div>
           )}
 

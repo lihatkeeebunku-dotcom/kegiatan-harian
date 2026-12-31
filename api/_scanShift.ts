@@ -15,7 +15,7 @@ export interface ScanShiftResult {
   notice?: string;
 }
 
-const PRECISION_TIMEOUT_MS = 45_000;
+const PRECISION_TIMEOUT_MS = 52_000;
 const FAST_TIMEOUT_MS = 20_000;
 const MAX_BASE64_BYTES = 4_200_000;
 

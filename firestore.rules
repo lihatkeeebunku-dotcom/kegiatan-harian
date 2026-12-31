@@ -42,6 +42,7 @@ service cloud.firestore {
           'prayerAlerts',
           'shifts',
           'shiftPartners',
+          'shiftRoster',
           'shiftEventIds',
           'workoutDoneMap',
           'widgets',
@@ -57,6 +58,7 @@ service cloud.firestore {
         && (!('prayerAlerts' in data) || (data.prayerAlerts is map && data.prayerAlerts.keys().size() <= 5))
         && (!('shifts' in data) || (data.shifts is map && data.shifts.keys().size() <= 1500))
         && (!('shiftPartners' in data) || (data.shiftPartners is map && data.shiftPartners.keys().size() <= 1500))
+        && (!('shiftRoster' in data) || (data.shiftRoster is map && data.shiftRoster.keys().size() <= 400))
         && (!('shiftEventIds' in data) || (data.shiftEventIds is map && data.shiftEventIds.keys().size() <= 1500))
         && (!('workoutDoneMap' in data) || (data.workoutDoneMap is map && data.workoutDoneMap.keys().size() <= 1500))
         && (!('widgets' in data) || (data.widgets is list && data.widgets.size() <= 10 && (data.widgets.size() == 0 || data.widgets[0] is map)))
@@ -203,6 +205,7 @@ service cloud.firestore {
           'prayerAlerts',
           'shifts',
           'shiftPartners',
+          'shiftRoster',
           'shiftEventIds',
           'workoutDoneMap',
           'widgets',
