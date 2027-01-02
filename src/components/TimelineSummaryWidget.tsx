@@ -182,7 +182,7 @@ export function TimelineSummaryWidget({
         <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#111729] via-[#17223b] to-[#1e2d4b] p-5 text-white shadow-[0_18px_36px_-18px_rgba(15,23,42,0.55)] ring-1 ring-white/10">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full bg-indigo-400/25 blur-3xl"
+            className="pointer-events-none absolute -right-12 -top-14 h-44 w-44 rounded-full bg-blue-500/25 blur-3xl"
           />
 
           <div className="relative z-10 flex items-start justify-between gap-4">

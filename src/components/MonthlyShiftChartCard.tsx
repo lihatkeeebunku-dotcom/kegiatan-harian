@@ -228,7 +228,7 @@ export function MonthlyShiftChartCard({
       <div className="relative mt-4 overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0e1422] via-[#151e31] to-[#1c2842] p-4 text-white shadow-[0_18px_36px_-18px_rgba(15,23,42,0.55)] ring-1 ring-white/10 sm:p-5">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-14 -top-16 h-48 w-48 rounded-full bg-indigo-500/20 blur-3xl"
+          className="pointer-events-none absolute -right-14 -top-16 h-48 w-48 rounded-full bg-blue-600/25 blur-3xl"
         />
 
         {/* Top bar inside stage: Period summary + chart style toggle */}
@@ -243,7 +243,7 @@ export function MonthlyShiftChartCard({
               Siang <b className="font-mono text-white">{periodTotals.S}</b>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-indigo-400" />
+              <span className="h-2 w-2 rounded-full bg-blue-500" />
               Malam <b className="font-mono text-white">{periodTotals.M}</b>
             </span>
           </div>
@@ -378,7 +378,7 @@ export function MonthlyShiftChartCard({
                                 <>
                                   {b.M > 0 && (
                                     <div
-                                      className="w-full bg-indigo-400"
+                                      className="w-full bg-blue-500"
                                       style={{ height: `${mPct}%` }}
                                     />
                                   )}
@@ -403,7 +403,7 @@ export function MonthlyShiftChartCard({
                                 [
                                   ['P', b.P, 'bg-amber-400'],
                                   ['S', b.S, 'bg-sky-400'],
-                                  ['M', b.M, 'bg-indigo-400'],
+                                  ['M', b.M, 'bg-blue-500'],
                                 ] as const
                               ).map(([code, val, colorClass]) => (
                                 <div
@@ -467,7 +467,7 @@ export function MonthlyShiftChartCard({
                 S:{activeBucket.S}
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-indigo-400" />
+                <span className="h-2 w-2 rounded-full bg-blue-500" />
                 M:{activeBucket.M}
               </span>
               {activeBucket.L > 0 && (

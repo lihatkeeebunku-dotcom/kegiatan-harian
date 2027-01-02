@@ -16,7 +16,7 @@ const SHIFT_ORDER: Array<Exclude<ShiftCode, ''>> = ['P', 'S', 'M', 'L'];
 const SHIFT_BAR_COLORS: Record<Exclude<ShiftCode, ''>, string> = {
   P: 'bg-amber-400',
   S: 'bg-sky-400',
-  M: 'bg-indigo-500',
+  M: 'bg-blue-700',
   L: 'bg-emerald-400',
 };
 

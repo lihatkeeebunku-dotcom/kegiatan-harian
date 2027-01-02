@@ -1,5 +1,6 @@
 import { Cloud, LayoutGrid, Moon, Sparkles, Sun, Timer } from 'lucide-react';
 import { PWAInstallButton } from './PWAControls';
+import { BrandLogo } from './BrandLogo';
 
 interface SignedOutLandingProps {
   onSignIn: () => void;
@@ -17,11 +18,15 @@ export function SignedOutLanding({
   onToggleTheme,
 }: SignedOutLandingProps) {
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col">
+    <div className="aurora-canvas min-h-screen text-[var(--ink)] flex flex-col">
+      <div className="nerazzurri-ribbon w-full" aria-hidden="true" />
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-6 px-6 py-5">
-        <span className="text-lg font-extrabold tracking-tight text-[var(--ink)] whitespace-nowrap shrink-0">
-          Jaga Harian
-        </span>
+        <div className="flex items-center gap-3 shrink-0">
+          <BrandLogo size={36} />
+          <span className="text-lg font-extrabold tracking-tight text-[var(--ink)] whitespace-nowrap">
+            Jaga Harian
+          </span>
+        </div>
         <div className="flex items-center gap-3 shrink-0">
           <PWAInstallButton />
           <button
@@ -94,7 +99,17 @@ export function SignedOutLanding({
           </div>
 
           <div className="lg:col-span-5">
-            <div className="divide-y divide-[var(--line)] rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-6">
+            <div className="overflow-hidden rounded-3xl border border-[var(--line)] bg-[var(--surface)] shadow-lg shadow-[#012E7A]/10">
+              <div className="nerazzurri-stripes-hero flex items-center gap-3.5 border-b border-[#D4AF37]/35 px-6 py-4 text-white">
+                <BrandLogo size={42} roundedClass="rounded-xl" />
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold tracking-tight text-white">Jaga Harian</p>
+                  <p className="text-[11px] text-white/80">
+                    Shift · Sholat · Tugas · Latihan
+                  </p>
+                </div>
+              </div>
+              <div className="divide-y divide-[var(--line)] p-6">
               <div className="flex items-start gap-4 pb-5">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-soft)] text-[var(--accent)]">
                   <Cloud className="h-5 w-5" />
@@ -153,6 +168,7 @@ export function SignedOutLanding({
                     terjadwal dengan timer, serta widget layar utama interaktif.
                   </p>
                 </div>
+              </div>
               </div>
             </div>
           </div>

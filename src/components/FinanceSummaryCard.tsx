@@ -664,7 +664,7 @@ export function FinanceSummaryCard({
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -bottom-16 -left-12 h-40 w-40 rounded-full bg-indigo-500/22 blur-3xl"
+              className="pointer-events-none absolute -bottom-16 -left-12 h-40 w-40 rounded-full bg-blue-600/24 blur-3xl"
             />
 
             <div className="relative z-10 flex items-start justify-between gap-3">
@@ -842,7 +842,7 @@ export function FinanceSummaryCard({
                               over
                                 ? 'bg-gradient-to-t from-rose-600 to-rose-400'
                                 : isSelected
-                                  ? 'bg-slate-900 dark:bg-indigo-400'
+                                  ? 'bg-slate-900 dark:bg-blue-500'
                                   : d.total > 0
                                     ? 'bg-slate-300/80 group-hover:bg-slate-400 dark:bg-white/20 dark:group-hover:bg-white/35'
                                     : 'bg-black/[0.07] dark:bg-white/[0.08]'

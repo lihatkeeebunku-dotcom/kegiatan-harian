@@ -72,7 +72,7 @@ function getSkyCardTheme(
   if (timePhase === 'night') {
     if (icon === 'storm') {
       return {
-        bg: 'bg-gradient-to-br from-[#070b18] via-[#131736] to-[#241f4d] text-white border border-indigo-200/20',
+        bg: 'bg-gradient-to-br from-[#050914] via-[#0A1F4D] to-[#00449E] text-white border border-blue-300/20',
         btn: 'bg-white/18 hover:bg-white/28 text-white backdrop-blur-md',
       };
     }
@@ -90,7 +90,7 @@ function getSkyCardTheme(
     }
     // Night clear / partly cloudy
     return {
-      bg: 'bg-gradient-to-br from-[#070d24] via-[#121d4a] to-[#222866] text-white border border-indigo-200/25',
+      bg: 'bg-gradient-to-br from-[#050A18] via-[#0A2256] to-[#0052B4] text-white border border-blue-200/25',
       btn: 'bg-white/18 hover:bg-white/28 text-white backdrop-blur-md',
     };
   }
@@ -220,7 +220,7 @@ function getGreetingMeta(hour: number) {
   return {
     text: 'Selamat malam',
     Icon: Moon,
-    tint: 'bg-gradient-to-br from-indigo-300/70 to-violet-300/70 text-indigo-950 dark:from-indigo-400/30 dark:to-violet-400/25 dark:text-indigo-200',
+    tint: 'bg-gradient-to-br from-blue-200/80 to-sky-200/80 text-blue-950 dark:from-blue-500/30 dark:to-sky-500/25 dark:text-blue-100',
   };
 }
 

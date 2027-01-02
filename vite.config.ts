@@ -16,15 +16,15 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+        includeAssets: ['icon.svg', 'favicon.png', 'apple-touch-icon.png'],
         manifest: {
           id: appBase,
           name: 'Jaga Harian',
           short_name: 'JagaHarian',
           description:
             'Aplikasi kegiatan harian dengan pengingat otomatis AI, shift kerja dan partner jaga, jadwal sholat, dan pelatih workout AI.',
-          theme_color: '#5559E0',
-          background_color: '#F3F6FC',
+          theme_color: '#0052B4',
+          background_color: '#060A13',
           display: 'standalone',
           start_url: appBase,
           scope: appBase,

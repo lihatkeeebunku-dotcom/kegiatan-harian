@@ -1038,7 +1038,7 @@ export function TimelineView({
                           }
 
                           const cat = seg.matchedPlace?.category;
-                          const color = cat ? PLACE_CATEGORY_COLORS[cat] : '#5559e0';
+                          const color = cat ? PLACE_CATEGORY_COLORS[cat] : '#0052b4';
                           const Icon = getPlaceIcon(cat);
                           const isActive = activeStayId === seg.id;
                           const isNaming = namingStay?.id === seg.id;
@@ -1364,7 +1364,7 @@ export function TimelineView({
                     <ul className="mt-3 divide-y divide-[var(--line)]">
                       {recap.topPlaces.map((tp) => {
                         const PIcon = getPlaceIcon(tp.category);
-                        const color = tp.category ? PLACE_CATEGORY_COLORS[tp.category] : '#5559e0';
+                        const color = tp.category ? PLACE_CATEGORY_COLORS[tp.category] : '#0052b4';
                         const label = tp.category ? tp.name : topPlaceLabels[tp.key] || tp.name;
                         return (
                           <li key={tp.key} className="flex items-center justify-between gap-3 py-2.5">

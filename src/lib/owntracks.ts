@@ -74,7 +74,7 @@ export const PLACE_CATEGORY_LABELS: Record<PlaceCategory, string> = {
 };
 
 export const PLACE_CATEGORY_COLORS: Record<PlaceCategory, string> = {
-  home: '#5559e0',
+  home: '#0052b4',
   work: '#0284c7',
   food: '#d97706',
   worship: '#059669',

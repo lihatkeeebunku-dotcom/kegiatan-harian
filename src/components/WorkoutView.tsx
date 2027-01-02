@@ -534,7 +534,7 @@ export function WorkoutView({
                     onClick={() => setFocus(f)}
                     className={`min-h-[36px] rounded-xl px-3 text-xs font-semibold transition-colors ${
                       focus === f
-                        ? 'bg-indigo-600 text-white dark:bg-indigo-500'
+                        ? 'bg-[#0052B4] text-white dark:bg-[#228BE6]'
                         : 'bg-black/[0.04] text-[var(--ink)] hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.1]'
                     }`}
                   >
@@ -587,7 +587,7 @@ export function WorkoutView({
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute -right-12 -top-14 h-48 w-48 rounded-full blur-3xl transition-colors duration-700 ${
-                    isResting && !finished ? 'bg-emerald-400/25' : 'bg-indigo-500/20'
+                    isResting && !finished ? 'bg-emerald-400/25' : 'bg-blue-500/25'
                   }`}
                 />
                 {isResting && !finished && (
@@ -648,7 +648,7 @@ export function WorkoutView({
                         className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                           isResting
                             ? 'bg-emerald-400/20 text-emerald-200 ring-1 ring-emerald-300/25'
-                            : 'bg-indigo-400/20 text-indigo-200'
+                            : 'bg-blue-500/20 text-blue-200'
                         }`}
                       >
                         {isResting ? 'Istirahat & Pemulihan' : 'Gerakan Aktif'}
@@ -914,7 +914,7 @@ export function WorkoutView({
                           onClick={() => jumpToStep(idx)}
                           className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
                             isCurrent
-                              ? 'bg-indigo-500/10'
+                              ? 'bg-blue-600/10'
                               : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
                           }`}
                         >
@@ -924,7 +924,7 @@ export function WorkoutView({
                                 isDone
                                   ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
                                   : isCurrent
-                                    ? 'bg-indigo-600 text-white'
+                                    ? 'bg-[#0052B4] text-white'
                                     : 'bg-black/[0.06] text-[var(--muted)] dark:bg-white/[0.08]'
                               }`}
                             >
@@ -995,7 +995,7 @@ export function WorkoutView({
                         );
                         onUpdateChecklist(next, next.every((x) => x.ok));
                       }}
-                      className="h-4 w-4 shrink-0 rounded accent-indigo-600"
+                      className="h-4 w-4 shrink-0 rounded accent-[#0052B4]"
                     />
                     <span className={`text-xs font-medium ${it.ok ? 'text-[var(--muted)] line-through' : ''}`}>
                       {it.t}
@@ -1049,7 +1049,7 @@ export function WorkoutView({
           <div className="mt-4 flex-1 min-h-[280px] max-h-[460px] space-y-2.5 overflow-y-auto pr-1">
             {chatLog.length === 0 ? (
               <div className="flex h-full min-h-[220px] flex-col items-center justify-center rounded-2xl bg-black/[0.025] px-6 text-center dark:bg-white/[0.03]">
-                <Sparkles className="h-6 w-6 text-indigo-500/70" />
+                <Sparkles className="h-6 w-6 text-blue-600/75" />
                 <p className="mt-2.5 text-sm font-semibold text-[var(--ink)]">
                   Siap bantu latihan sesuai shift Anda
                 </p>

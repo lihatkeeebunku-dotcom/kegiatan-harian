@@ -1530,7 +1530,7 @@ export function ShiftView({
 
         <div className="mt-4 grid gap-4 lg:grid-cols-12">
           {/* Total hero card */}
-          <div className="group relative flex flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-[var(--accent)] to-indigo-600 p-4 text-white shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-xl hover:shadow-indigo-500/25 active:translate-y-0 after:pointer-events-none after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-white/15 after:to-transparent after:transition-transform after:duration-700 after:ease-out hover:after:translate-x-full lg:col-span-5 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+          <div className="nerazzurri-stripes-hero group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[#D4AF37]/35 p-4 text-white shadow-md shadow-[#012E7A]/25 transition-all duration-300 ease-out hover:-translate-y-1 hover:border-[#D4AF37]/60 hover:shadow-xl hover:shadow-[#0052B4]/30 active:translate-y-0 after:pointer-events-none after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-[#F2D46F]/20 after:to-transparent after:transition-transform after:duration-700 after:ease-out hover:after:translate-x-full lg:col-span-5 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
             <div className="relative z-10">
               <p className="text-[11px] font-semibold text-white/85">
                 Total jam kerja · {monthlyRecap.workDays} hari dinas
@@ -1561,7 +1561,7 @@ export function ShiftView({
                   <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/25">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ease-out ${
-                        diffMin >= 0 ? 'bg-emerald-300' : 'bg-white'
+                        diffMin >= 0 ? 'bg-emerald-300' : 'bg-gradient-to-r from-[#228BE6] to-[#F2D46F]'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
@@ -1578,16 +1578,16 @@ export function ShiftView({
                 const isHighlighted = hoveredRecapShift === code;
                 const hoverAccent =
                   code === 'P'
-                    ? 'hover:border-sky-400/70 hover:shadow-sky-500/15'
+                    ? 'hover:border-amber-400/70 hover:shadow-amber-500/15'
                     : code === 'S'
-                      ? 'hover:border-amber-400/70 hover:shadow-amber-500/15'
-                      : 'hover:border-violet-400/70 hover:shadow-violet-500/15';
+                      ? 'hover:border-sky-400/70 hover:shadow-sky-500/15'
+                      : 'hover:border-blue-500/70 hover:shadow-blue-600/20';
                 const activeAccent =
                   code === 'P'
-                    ? 'border-sky-500/80 bg-[var(--surface-soft)] shadow-md shadow-sky-500/15 ring-1 ring-sky-400/40 -translate-y-1'
+                    ? 'border-amber-500/80 bg-[var(--surface-soft)] shadow-md shadow-amber-500/15 ring-1 ring-amber-400/40 -translate-y-1'
                     : code === 'S'
-                      ? 'border-amber-500/80 bg-[var(--surface-soft)] shadow-md shadow-amber-500/15 ring-1 ring-amber-400/40 -translate-y-1'
-                      : 'border-violet-500/80 bg-[var(--surface-soft)] shadow-md shadow-violet-500/15 ring-1 ring-violet-400/40 -translate-y-1';
+                      ? 'border-sky-500/80 bg-[var(--surface-soft)] shadow-md shadow-sky-500/15 ring-1 ring-sky-400/40 -translate-y-1'
+                      : 'border-blue-600/80 bg-[var(--surface-soft)] shadow-md shadow-blue-600/20 ring-1 ring-blue-500/40 -translate-y-1';
                 return (
                   <button
                     key={code}
@@ -1791,13 +1791,13 @@ export function ShiftView({
                         : 'bg-[var(--surface-soft)] text-[var(--muted)] border-transparent';
                 const barColor =
                   partnerStatsFilter === 'P'
-                    ? 'bg-sky-500'
+                    ? 'bg-amber-500'
                     : partnerStatsFilter === 'S'
-                      ? 'bg-amber-500'
+                      ? 'bg-sky-500'
                       : partnerStatsFilter === 'M'
-                        ? 'bg-violet-500'
+                        ? 'bg-[#0052B4] dark:bg-[#228BE6]'
                         : idx === 0
-                          ? 'bg-amber-500'
+                          ? 'bg-[#D4AF37]'
                           : 'bg-[var(--accent)]';
                 const sharePct =
                   filteredPartnerStats.activeWorkDays > 0

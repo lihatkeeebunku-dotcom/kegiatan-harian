@@ -99,7 +99,7 @@ export function TimelineMap({
     for (const line of linesToDraw) {
       if (line.length < 2) continue;
       L.polyline(line, {
-        color: isDark ? '#9196ff' : '#5559e0',
+        color: isDark ? '#228be6' : '#0052b4',
         weight: 6,
         opacity: 0.24,
         lineJoin: 'round',
@@ -107,7 +107,7 @@ export function TimelineMap({
       }).addTo(group);
 
       L.polyline(line, {
-        color: isDark ? '#a8acff' : '#5559e0',
+        color: isDark ? '#60a5fa' : '#0052b4',
         weight: 3.5,
         opacity: 0.92,
         lineJoin: 'round',
@@ -117,7 +117,7 @@ export function TimelineMap({
 
     for (const stay of stays) {
       const cat = stay.matchedPlace?.category;
-      const color = cat ? PLACE_CATEGORY_COLORS[cat] : isDark ? '#9196ff' : '#5559e0';
+      const color = cat ? PLACE_CATEGORY_COLORS[cat] : isDark ? '#228be6' : '#0052b4';
       const isSelected = stay.id === activeStayId;
       const displayLabel = stay.matchedPlace?.name || stayLabels?.[stay.id] || stay.label;
 

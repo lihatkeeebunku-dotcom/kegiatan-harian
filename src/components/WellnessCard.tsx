@@ -282,7 +282,7 @@ export function WellnessCard({
       <div className="space-y-3 border-t border-[var(--line)] pt-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600/12 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
               <Moon className="h-4 w-4" />
             </span>
             <div className="min-w-0">
